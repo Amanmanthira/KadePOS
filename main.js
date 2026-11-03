@@ -297,7 +297,7 @@ function hasAccess(ch, session, roles) {
     return userPerms.includes('receipts');
   }
   if (ch.startsWith('backup:')) {
-    if (ch === 'backup:runNow' || ch === 'backup:getStatus') return true;
+    if (ch === 'backup:runNow' || ch === 'backup:getStatus' || ch === 'backup:openFolder' || ch === 'backup:openCloudFolder' || ch === 'backup:detectCloudPaths') return true;
     return userPerms.includes('backup') || session.role === A;
   }
 
@@ -2143,6 +2143,87 @@ let lastBackupInfo = {
   error: null
 };
 
+function detectCloudFolders() {
+  const os = require('os');
+  const home = os.homedir();
+  const detected = [];
+
+  // 1. Windows drive letters for Google Drive Desktop
+  if (process.platform === 'win32') {
+    const letters = ['G', 'H', 'I', 'J', 'D', 'E', 'F'];
+    for (const l of letters) {
+      const p1 = `${l}:\\My Drive`;
+      const p2 = `${l}:\\`;
+      try {
+        if (fs.existsSync(p1)) {
+          detected.push({ name: `Google Drive (${l}:\\My Drive)`, path: p1, provider: 'Google Drive' });
+        } else if (l === 'G' && fs.existsSync(p2)) {
+          detected.push({ name: `Google Drive (${l}:\\)`, path: p2, provider: 'Google Drive' });
+        }
+      } catch {}
+    }
+  }
+
+  // 2. Common User Profile paths
+  const commonFolders = [
+    { name: 'Google Drive', rel: 'Google Drive', provider: 'Google Drive' },
+    { name: 'Google Drive (My Drive)', rel: path.join('Google Drive', 'My Drive'), provider: 'Google Drive' },
+    { name: 'OneDrive', rel: 'OneDrive', provider: 'OneDrive' },
+    { name: 'OneDrive - Personal', rel: 'OneDrive - Personal', provider: 'OneDrive' },
+    { name: 'Dropbox', rel: 'Dropbox', provider: 'Dropbox' }
+  ];
+
+  for (const cf of commonFolders) {
+    try {
+      const full = path.join(home, cf.rel);
+      if (fs.existsSync(full)) {
+        if (!detected.some(d => d.path.toLowerCase() === full.toLowerCase())) {
+          detected.push({ name: cf.name, path: full, provider: cf.provider });
+        }
+      }
+    } catch {}
+  }
+
+  return detected;
+}
+
+async function uploadBackupToCloudWebhook(urlStr, filename, backupData) {
+  if (!urlStr || !urlStr.startsWith('http')) {
+    return { ok: false, error: 'Invalid Webhook URL' };
+  }
+  try {
+    const payload = JSON.stringify({
+      app: 'Kade POS',
+      version: '2.0',
+      filename,
+      timestamp: new Date().toISOString(),
+      records: backupData.totalRecords || 0,
+      data: backupData
+    });
+
+    const res = await fetch(urlStr, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'KadePOS-CloudBackup/2.0'
+      },
+      body: payload,
+      signal: AbortSignal.timeout(35000)
+    });
+
+    const resText = await res.text();
+    let parsed = null;
+    try { parsed = JSON.parse(resText); } catch {}
+
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}: ${resText.slice(0, 150)}` };
+    }
+    return { ok: true, data: parsed || resText.slice(0, 200) };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
 async function getBackupDirectory() {
   const s = await getSettings();
   let dir = (s.backupPath || '').trim();
@@ -2226,13 +2307,75 @@ async function performHourlyBackup(isManual = false) {
       error: null
     };
 
+    // --- Offsite Google Drive & Cloud Mirroring Protection ---
+    let cloudSyncRes = null;
+    let cloudUploadRes = null;
+    try {
+      const s = await getSettings();
+
+      // 1. Google Drive / Cloud Folder Mirroring
+      if (s.cloudSyncEnabled === '1' && s.cloudSyncPath && s.cloudSyncPath.trim()) {
+        const cloudDir = s.cloudSyncPath.trim();
+        try {
+          if (!fs.existsSync(cloudDir)) {
+            fs.mkdirSync(cloudDir, { recursive: true });
+          }
+          const cloudDest = path.join(cloudDir, filename);
+          fs.copyFileSync(fullPath, cloudDest);
+          const cStat = fs.statSync(cloudDest);
+          cloudSyncRes = {
+            status: 'ok',
+            timestamp: d.toISOString(),
+            path: cloudDest,
+            size: cStat.size,
+            error: null
+          };
+        } catch (cErr) {
+          cloudSyncRes = {
+            status: 'error',
+            timestamp: d.toISOString(),
+            path: cloudDir,
+            size: 0,
+            error: cErr.message
+          };
+        }
+        try {
+          await setSetting('lastCloudSyncInfo', JSON.stringify(cloudSyncRes));
+        } catch {}
+      }
+
+      // 2. Direct Google Drive Webhook Upload
+      if (s.cloudWebhookEnabled === '1' && s.cloudWebhookUrl && s.cloudWebhookUrl.trim()) {
+        try {
+          const wRes = await uploadBackupToCloudWebhook(s.cloudWebhookUrl.trim(), filename, backupData);
+          cloudUploadRes = {
+            status: wRes.ok ? 'ok' : 'error',
+            timestamp: d.toISOString(),
+            error: wRes.ok ? null : wRes.error,
+            response: wRes.data
+          };
+        } catch (wErr) {
+          cloudUploadRes = {
+            status: 'error',
+            timestamp: d.toISOString(),
+            error: wErr.message
+          };
+        }
+        try {
+          await setSetting('lastCloudUploadInfo', JSON.stringify(cloudUploadRes));
+        } catch {}
+      }
+    } catch {}
+
     return {
       ok: true,
       file: filename,
       path: fullPath,
       size: stat.size,
       records: totalRecords,
-      time: d.toISOString()
+      time: d.toISOString(),
+      cloudSync: cloudSyncRes,
+      cloudWebhook: cloudUploadRes
     };
   } catch (err) {
     lastBackupInfo.status = 'error';
@@ -2270,6 +2413,30 @@ handle('backup:getStatus', ALL, async () => {
     } catch {}
   }
 
+  // Cloud configuration & status
+  const s = await getSettings();
+  const cloudSyncEnabled = s.cloudSyncEnabled === '1';
+  const cloudSyncPath = (s.cloudSyncPath || '').trim();
+  let cloudSyncFolderExists = false;
+  let cloudTodayFileExists = false;
+  let cloudTodayFileSize = 0;
+  let cloudTodayModified = null;
+
+  if (cloudSyncPath) {
+    try {
+      if (fs.existsSync(cloudSyncPath)) {
+        cloudSyncFolderExists = true;
+        const cTodayPath = path.join(cloudSyncPath, todayFile);
+        if (fs.existsSync(cTodayPath)) {
+          cloudTodayFileExists = true;
+          const cStat = fs.statSync(cTodayPath);
+          cloudTodayFileSize = cStat.size;
+          cloudTodayModified = cStat.mtime.toISOString();
+        }
+      }
+    } catch {}
+  }
+
   let history = [];
   try {
     const files = fs.readdirSync(dir);
@@ -2278,18 +2445,37 @@ handle('backup:getStatus', ALL, async () => {
       .map(f => {
         try {
           const s = fs.statSync(path.join(dir, f));
+          let inCloud = false;
+          if (cloudSyncFolderExists) {
+            inCloud = fs.existsSync(path.join(cloudSyncPath, f));
+          }
           return {
             filename: f,
             path: path.join(dir, f),
             size: s.size,
             modifiedAt: s.mtime.toISOString(),
-            isToday: f === todayFile
+            isToday: f === todayFile,
+            inCloud
           };
         } catch { return null; }
       })
       .filter(Boolean)
       .sort((a, b) => new Date(b.modifiedAt) - new Date(a.modifiedAt));
   } catch {}
+
+  let lastCloudSync = null;
+  try {
+    if (s.lastCloudSyncInfo) lastCloudSync = JSON.parse(s.lastCloudSyncInfo);
+  } catch {}
+
+  const cloudWebhookEnabled = s.cloudWebhookEnabled === '1';
+  const cloudWebhookUrl = (s.cloudWebhookUrl || '').trim();
+  let lastCloudUpload = null;
+  try {
+    if (s.lastCloudUploadInfo) lastCloudUpload = JSON.parse(s.lastCloudUploadInfo);
+  } catch {}
+
+  const detectedCloudPaths = detectCloudFolders();
 
   return {
     backupPath: dir,
@@ -2298,7 +2484,20 @@ handle('backup:getStatus', ALL, async () => {
     todayExists,
     todaySize,
     todayModified,
-    history
+    history,
+    cloud: {
+      syncEnabled: cloudSyncEnabled,
+      syncPath: cloudSyncPath,
+      folderExists: cloudSyncFolderExists,
+      todayFileExists: cloudTodayFileExists,
+      todayFileSize: cloudTodayFileSize,
+      todayModified: cloudTodayModified,
+      lastSync: lastCloudSync,
+      webhookEnabled: cloudWebhookEnabled,
+      webhookUrl: cloudWebhookUrl,
+      lastUpload: lastCloudUpload,
+      detectedPaths: detectedCloudPaths
+    }
   };
 });
 
@@ -2326,6 +2525,76 @@ handle('backup:setPath', ADMIN, async ({ path: newPath }) => {
   await setSetting('backupPath', cleanPath);
   const backupRes = await performHourlyBackup(true);
   return { path: cleanPath, backup: backupRes };
+});
+
+handle('backup:selectCloudPath', ADMIN, async () => {
+  const win = BrowserWindow.getFocusedWindow();
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Select Google Drive or Cloud Mirror Folder',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths.length) {
+    return { canceled: true };
+  }
+  const chosenPath = res.filePaths[0];
+  await setSetting('cloudSyncPath', chosenPath);
+  await setSetting('cloudSyncEnabled', '1');
+  const backupRes = await performHourlyBackup(true);
+  return { canceled: false, path: chosenPath, backup: backupRes };
+});
+
+handle('backup:setCloudSync', ADMIN, async ({ enabled, path: newPath }) => {
+  const isEnabled = enabled ? '1' : '0';
+  await setSetting('cloudSyncEnabled', isEnabled);
+  if (newPath !== undefined) {
+    const cleanPath = (newPath || '').trim();
+    if (cleanPath && !fs.existsSync(cleanPath)) {
+      try { fs.mkdirSync(cleanPath, { recursive: true }); } catch {}
+    }
+    await setSetting('cloudSyncPath', cleanPath);
+  }
+  let backupRes = null;
+  if (isEnabled === '1') {
+    backupRes = await performHourlyBackup(true);
+  }
+  return { ok: true, enabled: isEnabled === '1', backup: backupRes };
+});
+
+handle('backup:openCloudFolder', ALL, async () => {
+  const s = await getSettings();
+  const dir = (s.cloudSyncPath || '').trim();
+  if (!dir || !fs.existsSync(dir)) {
+    throw new Error('Cloud sync folder is not configured or does not exist');
+  }
+  await shell.openPath(dir);
+  return true;
+});
+
+handle('backup:detectCloudPaths', ALL, async () => {
+  return detectCloudFolders();
+});
+
+handle('backup:setCloudWebhook', ADMIN, async ({ enabled, url }) => {
+  const isEnabled = enabled ? '1' : '0';
+  await setSetting('cloudWebhookEnabled', isEnabled);
+  if (url !== undefined) {
+    await setSetting('cloudWebhookUrl', (url || '').trim());
+  }
+  return { ok: true, enabled: isEnabled === '1' };
+});
+
+handle('backup:testCloudWebhook', ADMIN, async ({ url }) => {
+  const targetUrl = (url || '').trim();
+  if (!targetUrl) throw new Error('Please enter a Webhook URL first');
+  const testPayload = {
+    test: true,
+    source: 'Kade POS Offsite Backup Test',
+    timestamp: new Date().toISOString(),
+    message: 'Connection verified successfully! Your POS database can now safely backup to Google Drive / Cloud.'
+  };
+  const res = await uploadBackupToCloudWebhook(targetUrl, 'kade_pos_test_connection.json', testPayload);
+  if (!res.ok) throw new Error(res.error || 'Connection failed');
+  return res;
 });
 
 handle('backup:runNow', ALL, async () => {
