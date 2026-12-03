@@ -4230,6 +4230,60 @@ tfoot td {
   color: #2563eb;
 }
 
+/* ==========================================================================
+   SEASONAL DISCOUNTS & POS PROMO BADGES
+   ========================================================================== */
+.tile-promo-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  background: linear-gradient(135deg, #ef4444 0%, #f97316 100%);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.35);
+  letter-spacing: 0.2px;
+}
+
+.disc-toggle-btn {
+  border: none;
+  cursor: pointer;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  transition: all 0.2s ease;
+}
+
+.disc-toggle-btn.on {
+  background: #10b981;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.35);
+}
+
+.disc-toggle-btn.off {
+  background: var(--bg-input);
+  color: var(--text-muted);
+  border: 1px solid var(--border-card);
+}
+
+.tile-kot-badge {
+  position: absolute;
+  bottom: 36px;
+  right: 8px;
+  z-index: 3;
+  background: rgba(245, 158, 11, 0.92);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 5px;
+  box-shadow: 0 2px 5px rgba(245, 158, 11, 0.35);
+}
+
 
 
 

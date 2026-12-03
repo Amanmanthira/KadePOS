@@ -34,7 +34,8 @@ const SCHEMA = [
 `IF OBJECT_ID('SaleReturnItems','U') IS NULL CREATE TABLE SaleReturnItems(Id INT IDENTITY PRIMARY KEY, ReturnId INT NOT NULL REFERENCES SaleReturns(Id), ItemId INT NOT NULL REFERENCES Items(Id), ItemName NVARCHAR(100) NOT NULL, Qty DECIMAL(12,3) NOT NULL, UnitPrice DECIMAL(12,2) NOT NULL, LineTotal DECIMAL(12,2) NOT NULL, Unit NVARCHAR(20) NULL DEFAULT 'pcs')`,
 `IF OBJECT_ID('SupplierReturns','U') IS NULL CREATE TABLE SupplierReturns(Id INT IDENTITY PRIMARY KEY, ReturnNo NVARCHAR(50) NOT NULL UNIQUE, Supplier NVARCHAR(100) NOT NULL, GrnRef NVARCHAR(50) NULL, TotalAmount DECIMAL(12,2) NOT NULL DEFAULT 0, Reason NVARCHAR(250) NULL, ReturnedBy NVARCHAR(100) NOT NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
 `IF OBJECT_ID('SupplierReturnItems','U') IS NULL CREATE TABLE SupplierReturnItems(Id INT IDENTITY PRIMARY KEY, ReturnId INT NOT NULL REFERENCES SupplierReturns(Id) ON DELETE CASCADE, ItemId INT NOT NULL REFERENCES Items(Id), ItemName NVARCHAR(100) NOT NULL, Qty DECIMAL(12,3) NOT NULL, UnitCost DECIMAL(12,2) NOT NULL DEFAULT 0, LineTotal DECIMAL(12,2) NOT NULL DEFAULT 0, BatchNo NVARCHAR(50) NULL, Reason NVARCHAR(200) NULL, Unit NVARCHAR(20) NULL DEFAULT 'pcs')`,
-`IF OBJECT_ID('MobileReloads','U') IS NULL CREATE TABLE MobileReloads(Id INT IDENTITY PRIMARY KEY, ReloadNo NVARCHAR(30) NOT NULL UNIQUE, Provider NVARCHAR(30) NOT NULL, MobileNo NVARCHAR(20) NOT NULL, ReloadType NVARCHAR(30) NOT NULL DEFAULT 'Call Reload', PackageDetails NVARCHAR(100) NULL, Amount DECIMAL(12,2) NOT NULL, SaleId INT NULL REFERENCES Sales(Id), InvoiceNo NVARCHAR(30) NULL, CashierId INT NOT NULL REFERENCES Users(Id), CashierName NVARCHAR(100) NOT NULL, PaymentMethod NVARCHAR(20) NOT NULL DEFAULT 'Cash', ShiftId INT NULL, Status NVARCHAR(20) NOT NULL DEFAULT 'Completed', Notes NVARCHAR(200) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`
+`IF OBJECT_ID('MobileReloads','U') IS NULL CREATE TABLE MobileReloads(Id INT IDENTITY PRIMARY KEY, ReloadNo NVARCHAR(30) NOT NULL UNIQUE, Provider NVARCHAR(30) NOT NULL, MobileNo NVARCHAR(20) NOT NULL, ReloadType NVARCHAR(30) NOT NULL DEFAULT 'Call Reload', PackageDetails NVARCHAR(100) NULL, Amount DECIMAL(12,2) NOT NULL, SaleId INT NULL REFERENCES Sales(Id), InvoiceNo NVARCHAR(30) NULL, CashierId INT NOT NULL REFERENCES Users(Id), CashierName NVARCHAR(100) NOT NULL, PaymentMethod NVARCHAR(20) NOT NULL DEFAULT 'Cash', ShiftId INT NULL, Status NVARCHAR(20) NOT NULL DEFAULT 'Completed', Notes NVARCHAR(200) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
+`IF OBJECT_ID('Discounts','U') IS NULL CREATE TABLE Discounts(Id INT IDENTITY PRIMARY KEY, Name NVARCHAR(120) NOT NULL, SeasonTag NVARCHAR(50) NULL, Scope NVARCHAR(20) NOT NULL CHECK (Scope IN ('Item','Category','All')), TargetIds NVARCHAR(MAX) NULL, DiscountType NVARCHAR(15) NOT NULL DEFAULT 'Percent' CHECK (DiscountType IN ('Percent','Fixed')), DiscountValue DECIMAL(12,2) NOT NULL, ValidFrom DATETIME2 NULL, ValidTo DATETIME2 NULL, Active BIT NOT NULL DEFAULT 1, Notes NVARCHAR(250) NULL, CreatedBy NVARCHAR(100) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`
 ];
 
 async function initDb() {
@@ -57,13 +58,15 @@ async function initDb() {
     `IF COL_LENGTH('Items', 'ImageUrl') IS NULL ALTER TABLE Items ADD ImageUrl NVARCHAR(500) NULL`,
     `IF COL_LENGTH('Items', 'Unit') IS NULL ALTER TABLE Items ADD Unit NVARCHAR(20) NOT NULL DEFAULT 'pcs'`,
     `IF COL_LENGTH('Items', 'IsLoose') IS NULL ALTER TABLE Items ADD IsLoose BIT NOT NULL DEFAULT 0`,
+    `IF COL_LENGTH('Items', 'IsKOT') IS NULL ALTER TABLE Items ADD IsKOT BIT NOT NULL DEFAULT 0`,
     `IF COL_LENGTH('SaleItems', 'Unit') IS NULL ALTER TABLE SaleItems ADD Unit NVARCHAR(20) NULL DEFAULT 'pcs'`,
     `IF COL_LENGTH('GRNItems', 'Unit') IS NULL ALTER TABLE GRNItems ADD Unit NVARCHAR(20) NULL DEFAULT 'pcs'`,
     `IF COL_LENGTH('Users', 'Permissions') IS NULL ALTER TABLE Users ADD Permissions NVARCHAR(500) NULL`,
     `IF OBJECT_ID('SubscriptionCodes','U') IS NULL CREATE TABLE SubscriptionCodes(Code NVARCHAR(50) PRIMARY KEY, Months INT NOT NULL DEFAULT 1, UsedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME(), Period NVARCHAR(10) NOT NULL, UsedBy NVARCHAR(100) NOT NULL, Note NVARCHAR(200) NULL)`,
     `IF OBJECT_ID('SupplierReturns','U') IS NULL CREATE TABLE SupplierReturns(Id INT IDENTITY PRIMARY KEY, ReturnNo NVARCHAR(50) NOT NULL UNIQUE, Supplier NVARCHAR(100) NOT NULL, GrnRef NVARCHAR(50) NULL, TotalAmount DECIMAL(12,2) NOT NULL DEFAULT 0, Reason NVARCHAR(250) NULL, ReturnedBy NVARCHAR(100) NOT NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
     `IF OBJECT_ID('SupplierReturnItems','U') IS NULL CREATE TABLE SupplierReturnItems(Id INT IDENTITY PRIMARY KEY, ReturnId INT NOT NULL REFERENCES SupplierReturns(Id) ON DELETE CASCADE, ItemId INT NOT NULL REFERENCES Items(Id), ItemName NVARCHAR(100) NOT NULL, Qty DECIMAL(12,3) NOT NULL, UnitCost DECIMAL(12,2) NOT NULL DEFAULT 0, LineTotal DECIMAL(12,2) NOT NULL DEFAULT 0, BatchNo NVARCHAR(50) NULL, Reason NVARCHAR(200) NULL, Unit NVARCHAR(20) NULL DEFAULT 'pcs')`,
-    `IF OBJECT_ID('MobileReloads','U') IS NULL CREATE TABLE MobileReloads(Id INT IDENTITY PRIMARY KEY, ReloadNo NVARCHAR(30) NOT NULL UNIQUE, Provider NVARCHAR(30) NOT NULL, MobileNo NVARCHAR(20) NOT NULL, ReloadType NVARCHAR(30) NOT NULL DEFAULT 'Call Reload', PackageDetails NVARCHAR(100) NULL, Amount DECIMAL(12,2) NOT NULL, SaleId INT NULL REFERENCES Sales(Id), InvoiceNo NVARCHAR(30) NULL, CashierId INT NOT NULL REFERENCES Users(Id), CashierName NVARCHAR(100) NOT NULL, PaymentMethod NVARCHAR(20) NOT NULL DEFAULT 'Cash', ShiftId INT NULL, Status NVARCHAR(20) NOT NULL DEFAULT 'Completed', Notes NVARCHAR(200) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`
+    `IF OBJECT_ID('MobileReloads','U') IS NULL CREATE TABLE MobileReloads(Id INT IDENTITY PRIMARY KEY, ReloadNo NVARCHAR(30) NOT NULL UNIQUE, Provider NVARCHAR(30) NOT NULL, MobileNo NVARCHAR(20) NOT NULL, ReloadType NVARCHAR(30) NOT NULL DEFAULT 'Call Reload', PackageDetails NVARCHAR(100) NULL, Amount DECIMAL(12,2) NOT NULL, SaleId INT NULL REFERENCES Sales(Id), InvoiceNo NVARCHAR(30) NULL, CashierId INT NOT NULL REFERENCES Users(Id), CashierName NVARCHAR(100) NOT NULL, PaymentMethod NVARCHAR(20) NOT NULL DEFAULT 'Cash', ShiftId INT NULL, Status NVARCHAR(20) NOT NULL DEFAULT 'Completed', Notes NVARCHAR(200) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
+    `IF OBJECT_ID('Discounts','U') IS NULL CREATE TABLE Discounts(Id INT IDENTITY PRIMARY KEY, Name NVARCHAR(120) NOT NULL, SeasonTag NVARCHAR(50) NULL, Scope NVARCHAR(20) NOT NULL CHECK (Scope IN ('Item','Category','All')), TargetIds NVARCHAR(MAX) NULL, DiscountType NVARCHAR(15) NOT NULL DEFAULT 'Percent' CHECK (DiscountType IN ('Percent','Fixed')), DiscountValue DECIMAL(12,2) NOT NULL, ValidFrom DATETIME2 NULL, ValidTo DATETIME2 NULL, Active BIT NOT NULL DEFAULT 1, Notes NVARCHAR(250) NULL, CreatedBy NVARCHAR(100) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`
   ];
 
   for (const m of migrations) {
@@ -290,12 +293,17 @@ function hasAccess(ch, session, roles) {
     if (ch === 'categories:list') return true;
     return userPerms.includes('items') || session.role === A || session.role === M;
   }
+  if (ch.startsWith('discounts:')) {
+    if (ch === 'discounts:active') return true;
+    return userPerms.includes('discounts') || session.role === A || session.role === M;
+  }
   if (ch.startsWith('grn:') || ch.startsWith('supplierReturns:')) return userPerms.includes('grn');
   if (ch.startsWith('reports:')) return userPerms.includes('reports');
   if (ch.startsWith('settings:')) {
     if (ch === 'settings:getReceipt' || ch === 'settings:getShopProfile') return true;
     return userPerms.includes('receipts');
   }
+  if (ch === 'printers:list' || ch === 'kot:print') return true;
   if (ch.startsWith('backup:')) {
     if (ch === 'backup:runNow' || ch === 'backup:getStatus' || ch === 'backup:openFolder' || ch === 'backup:openCloudFolder' || ch === 'backup:detectCloudPaths') return true;
     return userPerms.includes('backup') || session.role === A;
@@ -590,7 +598,11 @@ handle('settings:getReceipt', ALL, async () => {
     receiptHeader: s.receiptHeader || profile.defaultReceiptHeader,
     receiptFooter: s.receiptFooter || profile.defaultReceiptFooter,
     receiptPaperWidth: s.receiptPaperWidth || '80mm',
-    receiptAutoPrint: s.receiptAutoPrint !== '0' ? '1' : '0'
+    receiptAutoPrint: s.receiptAutoPrint !== '0' ? '1' : '0',
+    cashierPrinter: s.cashierPrinter || '',
+    kotEnabled: s.kotEnabled !== '0' ? '1' : '0',
+    kotPrinter: s.kotPrinter || '',
+    kotPaperWidth: s.kotPaperWidth || '80mm'
   };
 });
 
@@ -607,7 +619,42 @@ handle('settings:saveReceipt', MA, async (settings = {}) => {
   if (settings.receiptFooter !== undefined) await setSetting('receiptFooter', (settings.receiptFooter || '').trim());
   if (settings.receiptPaperWidth !== undefined) await setSetting('receiptPaperWidth', settings.receiptPaperWidth === '58mm' ? '58mm' : '80mm');
   if (settings.receiptAutoPrint !== undefined) await setSetting('receiptAutoPrint', settings.receiptAutoPrint ? '1' : '0');
+  if (settings.cashierPrinter !== undefined) await setSetting('cashierPrinter', (settings.cashierPrinter || '').trim());
+  if (settings.kotEnabled !== undefined) await setSetting('kotEnabled', settings.kotEnabled ? '1' : '0');
+  if (settings.kotPrinter !== undefined) await setSetting('kotPrinter', (settings.kotPrinter || '').trim());
+  if (settings.kotPaperWidth !== undefined) await setSetting('kotPaperWidth', settings.kotPaperWidth === '58mm' ? '58mm' : '80mm');
   return true;
+});
+
+handle('printers:list', ALL, async () => {
+  const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+  if (!win) return [];
+  const list = await win.webContents.getPrintersAsync();
+  return list.map(p => ({ name: p.name, displayName: p.displayName || p.name, isDefault: Boolean(p.isDefault) }));
+});
+
+handle('kot:print', ALL, async ({ html, deviceName = '' }) => {
+  if (!html) throw new Error('No KOT content to print');
+  const kotWin = new BrowserWindow({
+    show: false,
+    width: 420,
+    height: 700,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  try {
+    await kotWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    return await new Promise(resolve => {
+      const opts = { silent: true, printBackground: true };
+      if (deviceName && deviceName.trim()) opts.deviceName = deviceName.trim();
+      kotWin.webContents.print(opts, (success, failureReason) => {
+        try { kotWin.close(); } catch {}
+        resolve({ ok: Boolean(success), error: success ? null : (failureReason || 'Print failed') });
+      });
+    });
+  } catch (err) {
+    try { kotWin.close(); } catch {}
+    return { ok: false, error: err.message };
+  }
 });
 
 /* ---------- Multi-Industry Business Profiles & Catalog Templates ---------- */
@@ -730,11 +777,12 @@ handle('users:changePassword', ADMIN, async ({ id, newPassword }) => {
 });
 
 handle('items:list', ALL, async () => (await pool.request().query('SELECT * FROM Items WHERE Active=1 ORDER BY Category,Name')).recordset);
-handle('items:save', MA, async ({ id, name, category, price, stock, barcode, imageUrl, unit = 'pcs', isLoose = false }) => {
+handle('items:save', MA, async ({ id, name, category, price, stock, barcode, imageUrl, unit = 'pcs', isLoose = false, isKot = false }) => {
   price = +price; 
-  stock = Math.round((parseFloat(stock) || 0) * 1000) / 1000;
+  const cleanKot = isKot ? 1 : 0;
+  stock = cleanKot ? 0 : Math.round((parseFloat(stock) || 0) * 1000) / 1000;
   if (!name?.trim() || !category?.trim()) throw new Error('Name and category are required');
-  if (!(price >= 0) || !(stock >= 0)) throw new Error('Price and stock must be zero or more');
+  if (!(price >= 0) || (!cleanKot && !(stock >= 0))) throw new Error('Price and stock must be zero or more');
   const cleanUnit = (unit || 'pcs').trim().toLowerCase();
   const cleanLoose = (isLoose || ['kg', 'g', 'm', 'l', 'meter', 'liter'].includes(cleanUnit)) ? 1 : 0;
 
@@ -742,10 +790,11 @@ handle('items:save', MA, async ({ id, name, category, price, stock, barcode, ima
     .input('p', sql.Decimal(12, 2), price).input('s', sql.Decimal(12, 3), stock).input('b', sql.NVarChar, barcode?.trim() || null)
     .input('img', sql.NVarChar, imageUrl?.trim() || null)
     .input('u', sql.NVarChar, cleanUnit)
-    .input('loose', sql.Bit, cleanLoose);
+    .input('loose', sql.Bit, cleanLoose)
+    .input('kot', sql.Bit, cleanKot);
 
-  if (id) await rq.input('id', sql.Int, id).query('UPDATE Items SET Name=@n,Category=@c,Price=@p,Stock=@s,Barcode=@b,ImageUrl=@img,Unit=@u,IsLoose=@loose WHERE Id=@id');
-  else await rq.query('INSERT INTO Items(Name,Category,Price,Stock,Barcode,ImageUrl,Unit,IsLoose) VALUES(@n,@c,@p,@s,@b,@img,@u,@loose)');
+  if (id) await rq.input('id', sql.Int, id).query('UPDATE Items SET Name=@n,Category=@c,Price=@p,Stock=@s,Barcode=@b,ImageUrl=@img,Unit=@u,IsLoose=@loose,IsKOT=@kot WHERE Id=@id');
+  else await rq.query('INSERT INTO Items(Name,Category,Price,Stock,Barcode,ImageUrl,Unit,IsLoose,IsKOT) VALUES(@n,@c,@p,@s,@b,@img,@u,@loose,@kot)');
   // Ensure category is registered in Categories
   await pool.request().input('c', sql.NVarChar, category.trim())
     .query('IF NOT EXISTS(SELECT 1 FROM Categories WHERE Name=@c) INSERT INTO Categories(Name,Active) VALUES(@c,1) ELSE UPDATE Categories SET Active=1 WHERE Name=@c');
@@ -871,7 +920,113 @@ handle('categories:delete', MA, async ({ id, reassignTo = 'General' }) => {
   }
 });
 
-handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount, cashAmount = 0, cardAmount = 0, customerId = null, shiftId = null }) => {
+/* ---------- Seasonal & Item/Category Discounts Engine ---------- */
+function parseDiscountRow(r) {
+  let targets = [];
+  if (r.TargetIds) {
+    try {
+      const parsed = JSON.parse(r.TargetIds);
+      targets = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      targets = String(r.TargetIds).split(',').map(x => x.trim()).filter(Boolean);
+    }
+  }
+  return { ...r, targets };
+}
+
+handle('discounts:list', MA, async () => {
+  const rows = (await pool.request().query('SELECT * FROM Discounts ORDER BY Active DESC, Id DESC')).recordset;
+  return rows.map(parseDiscountRow);
+});
+
+handle('discounts:active', ALL, async () => {
+  const rows = (await pool.request().query(`
+    SELECT * FROM Discounts
+    WHERE Active = 1
+      AND (ValidFrom IS NULL OR ValidFrom <= SYSDATETIME())
+      AND (ValidTo IS NULL OR ValidTo >= SYSDATETIME())
+    ORDER BY Id DESC
+  `)).recordset;
+  return rows.map(parseDiscountRow);
+});
+
+handle('discounts:save', MA, async ({ id, name, seasonTag = '', scope = 'Item', targets = [], discountType = 'Percent', discountValue, validFrom = null, validTo = null, active = true, notes = '' }) => {
+  const cleanName = (name || '').trim();
+  if (!cleanName) throw new Error('Discount / campaign name is required');
+  if (!['Item', 'Category', 'All'].includes(scope)) throw new Error('Invalid discount scope');
+  if (!['Percent', 'Fixed'].includes(discountType)) throw new Error('Invalid discount type');
+
+  const val = r2(+discountValue || 0);
+  if (!(val > 0)) throw new Error('Discount value must be greater than 0');
+  if (discountType === 'Percent' && val > 100) throw new Error('Percentage discount cannot exceed 100%');
+
+  const cleanTargets = Array.isArray(targets) ? targets.filter(x => x !== null && x !== undefined && String(x).trim() !== '') : [];
+  if (scope !== 'All' && !cleanTargets.length) {
+    throw new Error(`Please select at least one ${scope === 'Item' ? 'item' : 'category'} for this discount`);
+  }
+
+  const vf = validFrom ? new Date(validFrom) : null;
+  const vt = validTo ? new Date(validTo) : null;
+  if (vf && isNaN(vf.getTime())) throw new Error('Invalid Valid From date/time');
+  if (vt && isNaN(vt.getTime())) throw new Error('Invalid Valid To date/time');
+  if (vf && vt && vt < vf) throw new Error('Valid To date/time must be after Valid From date/time');
+
+  const targetJson = scope === 'All' ? null : JSON.stringify(cleanTargets);
+  const isAct = active ? 1 : 0;
+
+  const rq = pool.request()
+    .input('name', sql.NVarChar, cleanName)
+    .input('season', sql.NVarChar, (seasonTag || '').trim() || null)
+    .input('scope', sql.NVarChar, scope)
+    .input('tids', sql.NVarChar(sql.MAX), targetJson)
+    .input('dtype', sql.NVarChar, discountType)
+    .input('dval', sql.Decimal(12, 2), val)
+    .input('vf', sql.DateTime2, vf)
+    .input('vt', sql.DateTime2, vt)
+    .input('act', sql.Bit, isAct)
+    .input('notes', sql.NVarChar, (notes || '').trim() || null)
+    .input('by', sql.NVarChar, session.fullName || session.username);
+
+  if (id) {
+    rq.input('id', sql.Int, +id);
+    const updated = (await rq.query(`
+      UPDATE Discounts
+      SET Name=@name, SeasonTag=@season, Scope=@scope, TargetIds=@tids,
+          DiscountType=@dtype, DiscountValue=@dval, ValidFrom=@vf, ValidTo=@vt,
+          Active=@act, Notes=@notes
+      OUTPUT inserted.*
+      WHERE Id=@id
+    `)).recordset[0];
+    if (!updated) throw new Error('Discount not found');
+    return parseDiscountRow(updated);
+  } else {
+    const inserted = (await rq.query(`
+      INSERT INTO Discounts(Name, SeasonTag, Scope, TargetIds, DiscountType, DiscountValue, ValidFrom, ValidTo, Active, Notes, CreatedBy)
+      OUTPUT inserted.*
+      VALUES(@name, @season, @scope, @tids, @dtype, @dval, @vf, @vt, @act, @notes, @by)
+    `)).recordset[0];
+    return parseDiscountRow(inserted);
+  }
+});
+
+handle('discounts:toggle', MA, async ({ id, active }) => {
+  if (!id) throw new Error('Discount ID is required');
+  const isAct = active ? 1 : 0;
+  const res = (await pool.request()
+    .input('id', sql.Int, +id)
+    .input('act', sql.Bit, isAct)
+    .query('UPDATE Discounts SET Active=@act OUTPUT inserted.* WHERE Id=@id')).recordset[0];
+  if (!res) throw new Error('Discount not found');
+  return parseDiscountRow(res);
+});
+
+handle('discounts:delete', MA, async ({ id }) => {
+  if (!id) throw new Error('Discount ID is required');
+  await pool.request().input('id', sql.Int, +id).query('DELETE FROM Discounts WHERE Id=@id');
+  return { success: true };
+});
+
+handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount, cashAmount = 0, cardAmount = 0, customerId = null, shiftId = null, kotNote = '' }) => {
   if (!Array.isArray(lines) || !lines.length) throw new Error('Cart is empty');
   const tx = new sql.Transaction(pool); await tx.begin();
   try {
@@ -922,11 +1077,20 @@ handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount,
       const qty = Math.round((parseFloat(l.qty) || 0) * 1000) / 1000;
       const disc = Math.min(100, Math.max(0, +l.disc || 0));
       if (!(qty > 0.0001)) throw new Error('Invalid quantity');
-      const r = (await new sql.Request(tx).input('id', sql.Int, l.id).input('q', sql.Decimal(12, 3), qty)
-        .query('UPDATE Items SET Stock=Stock-@q OUTPUT inserted.Id,inserted.Name,inserted.Price,inserted.Unit,inserted.IsLoose WHERE Id=@id AND Active=1 AND Stock>=@q')).recordset[0];
-      if (!r) throw new Error(`Insufficient stock or item unavailable (#${l.id})`);
+
+      const itemInfo = (await new sql.Request(tx).input('id', sql.Int, l.id)
+        .query('SELECT Id, Name, Price, Unit, IsLoose, IsKOT FROM Items WHERE Id=@id AND Active=1')).recordset[0];
+      if (!itemInfo) throw new Error(`Item unavailable (#${l.id})`);
+
+      let r = itemInfo;
+      if (!itemInfo.IsKOT) {
+        r = (await new sql.Request(tx).input('id', sql.Int, l.id).input('q', sql.Decimal(12, 3), qty)
+          .query('UPDATE Items SET Stock=Stock-@q OUTPUT inserted.Id,inserted.Name,inserted.Price,inserted.Unit,inserted.IsLoose,inserted.IsKOT WHERE Id=@id AND Active=1 AND Stock>=@q')).recordset[0];
+        if (!r) throw new Error(`Insufficient stock for ${itemInfo.Name} (#${l.id})`);
+      }
+
       const lt = r2(r.Price * qty * (1 - disc / 100)); subtotal += lt;
-      out.push({ id: r.Id, name: r.Name, price: r.Price, qty, disc, total: lt, unit: r.Unit || 'pcs', isLoose: Boolean(r.IsLoose) });
+      out.push({ id: r.Id, name: r.Name, price: r.Price, qty, disc, total: lt, unit: r.Unit || 'pcs', isLoose: Boolean(r.IsLoose), isKot: Boolean(r.IsKOT) });
     }
     subtotal = r2(subtotal);
     const discAmount = r2(Math.max(0, Math.min(subtotal, +billDiscount || 0)));
@@ -1040,7 +1204,9 @@ handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount,
       cashAmount: finalCashAmt,
       cardAmount: finalCardAmt,
       customerName,
+      kotNote: (kotNote || '').trim(),
       shopSettings: {
+        shopType: st.shopType || 'restaurant',
         shopName: st.shopName || 'Kade POS Supermarket & Cafe',
         shopTagline: st.shopTagline || 'Fresh Quality Groceries & Food',
         shopAddress: st.shopAddress || 'No 124, High Level Road, Colombo 03',
@@ -1049,7 +1215,11 @@ handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount,
         receiptHeader: st.receiptHeader || 'WELCOME TO KADE POS',
         receiptFooter: st.receiptFooter || 'Thank you for shopping with us! Please come again.',
         receiptPaperWidth: st.receiptPaperWidth || '80mm',
-        receiptAutoPrint: st.receiptAutoPrint !== '0' ? '1' : '0'
+        receiptAutoPrint: st.receiptAutoPrint !== '0' ? '1' : '0',
+        cashierPrinter: st.cashierPrinter || '',
+        kotEnabled: st.kotEnabled !== '0' ? '1' : '0',
+        kotPrinter: st.kotPrinter || '',
+        kotPaperWidth: st.kotPaperWidth || '80mm'
       }
     };
   } catch (e) { await tx.rollback().catch(() => {}); throw e; }
@@ -2445,6 +2615,7 @@ async function performHourlyBackup(isManual = false) {
       'SupplierReturns',
       'SupplierReturnItems',
       'MobileReloads',
+      'Discounts',
       'Payments',
       'SubscriptionCodes'
     ];
@@ -2814,19 +2985,19 @@ handle('backup:restore', ADMIN, async ({ filePath }) => {
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
-    const clearOrder = ['MobileReloads', 'SupplierReturnItems', 'SupplierReturns', 'SaleReturnItems', 'SaleReturns', 'SaleItems', 'Sales', 'CustomerPayments', 'Customers', 'PettyCash', 'Shifts', 'GRNItems', 'GRNs', 'Items', 'Categories', 'Payments', 'SubscriptionCodes', 'Settings', 'Users'];
+    const clearOrder = ['MobileReloads', 'Discounts', 'SupplierReturnItems', 'SupplierReturns', 'SaleReturnItems', 'SaleReturns', 'SaleItems', 'Sales', 'CustomerPayments', 'Customers', 'PettyCash', 'Shifts', 'GRNItems', 'GRNs', 'Items', 'Categories', 'Payments', 'SubscriptionCodes', 'Settings', 'Users'];
     for (const t of clearOrder) {
       if (data.tables[t]) {
         await new sql.Request(tx).query(`DELETE FROM [${t}]`);
       }
     }
 
-    const restoreOrder = ['Users', 'Settings', 'Categories', 'Items', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments', 'SubscriptionCodes'];
+    const restoreOrder = ['Users', 'Settings', 'Categories', 'Items', 'Discounts', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments', 'SubscriptionCodes'];
     let count = 0;
     for (const t of restoreOrder) {
       const rows = data.tables[t] || [];
       if (!rows.length) continue;
-      const hasId = ['Users', 'Categories', 'Items', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments'].includes(t);
+      const hasId = ['Users', 'Categories', 'Items', 'Discounts', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments'].includes(t);
       if (hasId) await new sql.Request(tx).query(`SET IDENTITY_INSERT [${t}] ON`);
       for (const row of rows) {
         const cols = Object.keys(row);

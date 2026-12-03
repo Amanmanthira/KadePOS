@@ -286,6 +286,8 @@ const D = {
   balanced: ['Balanced', 'තුලිතයි'],
   overage: ['Cash Overage', 'වැඩි මුදල්'],
   shortage: ['Cash Shortage', 'අඩු මුදල්'],
+  discounts: ['Discounts & Promos', 'වට්ටම් සහ ප්‍රවර්ධන'],
+  discountsDesc: ['Seasonal campaigns (Christmas, Sinhala Awurudu), item & category discounts with optional schedules', 'උත්සව සමයේ වට්ටම් (නත්තල්, අවුරුදු), භාණ්ඩ සහ කාණ්ඩ වට්ටම් කළමනාකරණය'],
   Yes: ['Active', 'ඔව්'],
   No: ['Disabled', 'නැත'],
   Cashier: ['Cashier', 'අයකැමි'],
@@ -342,6 +344,7 @@ const ICON = {
   shifts: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/><path d="M4 18v2h16v-2"/>',
   reloads: '<rect x="5" y="2" width="14" height="20" rx="3"/><line x1="12" y1="18" x2="12.01" y2="18"/><path d="M10 6h4"/>',
   items: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  discounts: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
   grn: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>',
   reports: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
   receipts: '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
@@ -804,6 +807,7 @@ const SYSTEM_MODULES = [
   { key: 'reloads', name: 'Mobile Reloads & Airtime', desc: 'Process and track Dialog, Mobitel, Airtel, and Hutch reloads and data packages', icon: ICON.reloads },
   { key: 'dashboard', name: 'Dashboard Overview', desc: 'Summary metrics, sales KPIs, revenue wave charts & alerts', icon: ICON.dashboard },
   { key: 'items', name: 'Inventory & Items', desc: 'Product catalog, pricing, category management & stock levels', icon: ICON.items },
+  { key: 'discounts', name: 'Discounts & Promos', desc: 'Seasonal offers (Christmas, Sinhala Awurudu), item & category discounts with time ranges', icon: ICON.discounts },
   { key: 'customers', name: 'Customer Credit Accounts', desc: 'Customer account directory, credit balances, credit limits & payment ledger', icon: ICON.customers },
   { key: 'grn', name: 'Goods Received Note (GRN)', desc: 'Supplier stock entry, batch tracking & purchase costs', icon: ICON.grn },
   { key: 'reports', name: 'Reports & Analytics', desc: 'Sales breakdown, GRN procurement, stock valuation, and cashier performance', icon: ICON.reports },
@@ -828,7 +832,7 @@ function userHasPerm(k) {
     return list.includes(k.toLowerCase());
   }
   // Role defaults when no custom permissions are set
-  if (me.role === M) return ['dashboard', 'pos', 'shifts', 'reloads', 'items', 'customers', 'grn', 'reports', 'receipts', 'help'].includes(k);
+  if (me.role === M) return ['dashboard', 'pos', 'shifts', 'reloads', 'items', 'discounts', 'customers', 'grn', 'reports', 'receipts', 'help'].includes(k);
   if (me.role === C) return ['pos', 'shifts', 'reloads', 'dashboard', 'customers', 'help'].includes(k);
   return false;
 }
@@ -840,6 +844,7 @@ const TABS = {
   shifts: [vShifts, null],
   reloads: [vReloads, null],
   items: [vItems, null],
+  discounts: [vDiscounts, null],
   customers: [vCustomers, null],
   grn: [vGrn, null],
   reports: [vReports, null],
@@ -1787,6 +1792,86 @@ function renderStandardReceiptHtml(r, cfg = {}) {
       </div>
     </div>
   `;
+}
+
+/* ==========================================================================
+   KITCHEN ORDER TICKET (KOT) THERMAL GENERATOR
+   ========================================================================== */
+function renderKotReceiptHtml(r, cfg = {}) {
+  const kotLines = (Array.isArray(r.lines) ? r.lines : []).filter(l => l.isKot);
+  if (!kotLines.length) return '';
+  const shopName = cfg.shopName || 'KADE POS KITCHEN';
+  const paperWidth = (cfg.kotPaperWidth || cfg.receiptPaperWidth) === '58mm' ? '260px' : '300px';
+  const totalQty = kotLines.reduce((s, l) => s + (+l.qty || 0), 0);
+
+  return `
+    <div class="thermal-receipt-paper" style="width:${paperWidth}; color:#000; font-family:monospace;">
+      <div class="tr-header" style="text-align:center;">
+        <div style="font-size:11px; font-weight:700;">${esc(shopName)}</div>
+        <div style="font-weight:900; font-size:16px; margin:4px 0; padding:4px; border:2px solid #000; letter-spacing:1px;">
+          *** KITCHEN ORDER (KOT) ***
+        </div>
+      </div>
+
+      <div class="tr-meta-row" style="font-size:12px;">
+        <span><b>ORDER:</b> ${esc(r.invoiceNo || 'INV-000000')}</span>
+        <span><b>TIME:</b> ${new Date(r.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+      </div>
+      <div class="tr-meta-row" style="font-size:11px;">
+        <span><b>DATE:</b> ${new Date(r.createdAt || Date.now()).toLocaleDateString()}</span>
+        <span><b>CASHIER:</b> ${esc(r.cashier || me?.fullName || 'Cashier')}</span>
+      </div>
+
+      ${r.kotNote ? `
+        <div style="margin:6px 0; padding:6px 8px; border:1.5px dashed #000; font-size:12.5px; font-weight:900; text-align:left;">
+          NOTE / TABLE: ${esc(r.kotNote)}
+        </div>
+      ` : ''}
+
+      <hr class="tr-divider-double">
+
+      <table class="tr-table" style="width:100%; border-collapse:collapse;">
+        <thead>
+          <tr style="border-bottom:1.5px solid #000;">
+            <th style="text-align:left; font-size:12px; padding:4px 0;">KITCHEN ITEM</th>
+            <th style="text-align:right; font-size:12px; padding:4px 0; width:26%;">QTY</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${kotLines.map(l => {
+            const unit = l.unit && l.unit !== 'pcs' ? ` ${l.unit}` : '';
+            const qtyStr = typeof l.qty === 'number' ? (Number.isInteger(l.qty) ? l.qty : l.qty.toFixed(3)) : l.qty;
+            return `
+              <tr style="border-bottom:1px dashed #999;">
+                <td style="padding:6px 0; font-size:14px; font-weight:900;">${esc(l.name)}</td>
+                <td style="padding:6px 0; text-align:right; font-size:16px; font-weight:900;">x ${qtyStr}${unit}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+
+      <hr class="tr-divider-dashed">
+      <div class="tr-sum-row" style="font-size:12px; font-weight:900;">
+        <span>TOTAL KOT ITEMS (${kotLines.length} lines):</span>
+        <span>${Number.isInteger(totalQty) ? totalQty : totalQty.toFixed(3)}</span>
+      </div>
+      <div style="text-align:center; font-size:10px; margin-top:10px; font-weight:700;">
+        --- PREPARE IMMEDIATELY ---
+      </div>
+    </div>
+  `;
+}
+
+function wrapKotPrintHtml(innerHtml) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    @page { margin: 2mm; }
+    body { margin: 0; padding: 4px; font-family: monospace; color: #000; background: #fff; }
+    .thermal-receipt-paper { margin: 0 auto; color: #000; }
+    .tr-meta-row, .tr-sum-row { display: flex; justify-content: space-between; margin: 2px 0; }
+    .tr-divider-double { border: 0; border-top: 2px double #000; margin: 6px 0; }
+    .tr-divider-dashed { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
+  </style></head><body>${innerHtml}</body></html>`;
 }
 
 /* ==========================================================================
@@ -4218,15 +4303,56 @@ function showReloadModal(defaultMobile = '', onComplete = null) {
 /* ==========================================================================
    VIEW 2: POS TERMINAL (RAPID KEYBOARD WORKFLOW & ENTERPRISE REGISTER)
    ========================================================================== */
+function getBestItemDiscount(it, activeDiscounts) {
+  if (!it || !Array.isArray(activeDiscounts) || !activeDiscounts.length) return null;
+  const price = +it.Price || 0;
+  let best = null;
+  let bestPct = 0;
+
+  for (const d of activeDiscounts) {
+    let matches = false;
+    if (d.Scope === 'All') {
+      matches = true;
+    } else if (d.Scope === 'Category') {
+      const cats = Array.isArray(d.targets) ? d.targets : [];
+      matches = cats.some(c => String(c).toLowerCase() === String(it.Category || '').toLowerCase());
+    } else if (d.Scope === 'Item') {
+      const ids = Array.isArray(d.targets) ? d.targets.map(Number) : [];
+      matches = ids.includes(Number(it.Id));
+    }
+    if (!matches) continue;
+
+    let pct = 0;
+    if (d.DiscountType === 'Percent') {
+      pct = Math.min(100, Math.max(0, +d.DiscountValue || 0));
+    } else if (d.DiscountType === 'Fixed' && price > 0) {
+      pct = Math.min(100, Math.max(0, Math.round(((+d.DiscountValue || 0) / price) * 10000) / 100));
+    }
+    if (pct > bestPct) {
+      bestPct = pct;
+      best = d;
+    }
+  }
+
+  if (!best || bestPct <= 0) return null;
+  const finalPrice = Math.max(0, Math.round(price * (1 - bestPct / 100) * 100) / 100);
+  const badgeText = best.DiscountType === 'Percent'
+    ? `-${Number(best.DiscountValue)}%`
+    : `-LKR ${Number(best.DiscountValue).toFixed(0)}`;
+  return { discount: best, pct: bestPct, finalPrice, badgeText };
+}
+
 async function vPos() {
   let activeShift = null;
   let customerList = [];
+  let activeDiscounts = [];
   try {
-    [items, activeShift, customerList, cachedReceiptSettings] = await Promise.all([
+    [items, activeShift, customerList, cachedReceiptSettings, activeDiscounts] = await Promise.all([
       call('items:list'),
       call('shifts:current').catch(() => null),
       call('customers:list').catch(() => []),
-      call('settings:getReceipt').catch(() => ({}))
+      call('settings:getReceipt').catch(() => ({})),
+      call('discounts:active').catch(() => [])
     ]);
   } catch (err) {
     items = await call('items:list').catch(() => []);
@@ -4344,6 +4470,11 @@ async function vPos() {
 
         <!-- Checkout Summary -->
         <div class="cart-summary">
+          <!-- Kitchen / Table Note (shown when KOT items are in cart) -->
+          <div id="posKotNoteWrap" style="display:none; margin-bottom:8px;">
+            <input id="posKotNote" type="text" placeholder="🍳 Kitchen / Table Note (e.g. Table 4, Less Spicy, Takeaway)" style="width:100%; font-size:12px; padding:7px 10px; border:1px dashed var(--brand); border-radius:8px; background:rgba(99,102,241,0.05); font-weight:700;">
+          </div>
+
           <!-- Subtotal -->
           <div class="cart-sum-row">
             <span class="cart-sum-label">${t('subtotal')}</span>
@@ -4532,12 +4663,17 @@ async function vPos() {
     const visible = getVisibleItems();
     if (selectedTileIndex >= visible.length) selectedTileIndex = Math.max(0, visible.length - 1);
 
-    $('#grid').innerHTML = visible.map((i, idx) => `
-      <div class="item-tile ${i.Stock <= 0 ? 'out-of-stock' : ''} ${isNavigatingGrid && idx === selectedTileIndex ? 'active-keyboard-tile' : ''}" 
+    $('#grid').innerHTML = visible.map((i, idx) => {
+      const promo = getBestItemDiscount(i, activeDiscounts);
+      const isKot = Boolean(i.IsKOT);
+      return `
+      <div class="item-tile ${(!isKot && i.Stock <= 0) ? 'out-of-stock' : ''} ${isNavigatingGrid && idx === selectedTileIndex ? 'active-keyboard-tile' : ''}" 
            style="--cat-hue:${hue(i.Category)}" 
            data-id="${i.Id}" 
            data-idx="${idx}">
         <span class="tile-enter-badge">↵ Add</span>
+        ${promo ? `<span class="tile-promo-badge" title="${esc(promo.discount.Name)}">${esc(promo.badgeText)}</span>` : ''}
+        ${isKot ? `<span class="tile-kot-badge" title="Kitchen Order Ticket (Made to Order)">🍳 KOT</span>` : ''}
 
         <div class="tile-img-box">
           ${i.ImageUrl ? `
@@ -4560,11 +4696,17 @@ async function vPos() {
           <div class="tile-cat-badge">${esc(i.Category || 'General')}</div>
         </div>
         <div class="tile-bottom">
-          <span class="tile-price">${fmt(i.Price)}<small class="muted" style="font-size:10px; font-weight:600;">/${esc(i.Unit || 'pcs')}</small></span>
-          <span class="tile-stock ${i.Stock <= 5 ? 'low' : ''}">${t('stock')}: ${Number.isInteger(+i.Stock) ? i.Stock : (+i.Stock).toFixed(3)} ${esc(i.Unit || 'pcs')}</span>
+          <span class="tile-price">
+            ${promo ? `<s class="muted" style="font-size:10px; font-weight:600; margin-right:4px;">${fmt(i.Price)}</s><span style="color:#10b981;">${fmt(promo.finalPrice)}</span>` : fmt(i.Price)}<small class="muted" style="font-size:10px; font-weight:600;">/${esc(i.Unit || 'pcs')}</small>
+          </span>
+          ${isKot
+            ? `<span class="tile-stock" style="color:#d97706; background:rgba(245,158,11,0.12); padding:1px 6px; border-radius:6px; font-weight:800;">🍳 Made to Order</span>`
+            : `<span class="tile-stock ${i.Stock <= 5 ? 'low' : ''}">${t('stock')}: ${Number.isInteger(+i.Stock) ? i.Stock : (+i.Stock).toFixed(3)} ${esc(i.Unit || 'pcs')}</span>`
+          }
         </div>
       </div>
-    `).join('') || `
+    `;
+    }).join('') || `
       <div class="muted" style="grid-column:1/-1; text-align:center; padding:40px;">
         No products found matching your search.
       </div>
@@ -4635,6 +4777,7 @@ async function vPos() {
                 ${esc(l.name)}
               ` : `
                 ${esc(l.name)}
+                ${l.isKot ? `<span class="pill warn" style="font-size:9.5px; padding:1px 5px; margin-left:4px;">🍳 KOT</span>` : ''}
                 ${l.isLoose ? `<span class="tile-loose-indicator" title="Loose item">⚖️</span>` : ''}
               `}
             </div>
@@ -4642,7 +4785,8 @@ async function vPos() {
               ${l.isReload ? `
                 Mobile: <b style="font-family:monospace; color:var(--text-main); font-size:12px;">${esc(l.reloadMobile)}</b> · ${esc(l.reloadType || 'Reload')}${l.reloadPackage ? ` (${esc(l.reloadPackage)})` : ''}
               ` : `
-                @ LKR ${l.price.toFixed(2)} / ${esc(l.unit || 'pcs')} · In Stock: ${Number.isInteger(+l.stock) ? l.stock : (+l.stock).toFixed(3)} ${esc(l.unit || 'pcs')}
+                @ LKR ${l.price.toFixed(2)} / ${esc(l.unit || 'pcs')} · ${l.isKot ? `<span style="color:#d97706; font-weight:700;">Made to Order (KOT)</span>` : `In Stock: ${Number.isInteger(+l.stock) ? l.stock : (+l.stock).toFixed(3)} ${esc(l.unit || 'pcs')}`}
+                ${l.promoName ? `<span class="pill ok" style="margin-left:6px; font-size:10px; padding:1px 6px;">🏷️ ${esc(l.promoName)}</span>` : ''}
               `}
             </div>
           </div>
@@ -4657,7 +4801,7 @@ async function vPos() {
           ` : `
             <div class="qty-stepper">
               <button type="button" class="qty-step-btn" data-step="${l.isLoose ? '-0.1' : '-1'}" data-i="${i}">−</button>
-              <input type="number" min="0.001" step="${l.isLoose ? '0.001' : '1'}" max="${l.stock}" value="${l.isLoose ? (Number.isInteger(+l.qty) ? l.qty : (+l.qty).toFixed(3)) : l.qty}" class="qty-input-box" data-i="${i}" data-f="qty">
+              <input type="number" min="0.001" step="${l.isLoose ? '0.001' : '1'}" ${l.isKot ? '' : `max="${l.stock}"`} value="${l.isLoose ? (Number.isInteger(+l.qty) ? l.qty : (+l.qty).toFixed(3)) : l.qty}" class="qty-input-box" data-i="${i}" data-f="qty">
               <button type="button" class="qty-step-btn" data-step="${l.isLoose ? '0.1' : '1'}" data-i="${i}">+</button>
               <span class="cart-unit-tag ${l.isLoose ? 'loose-tag' : ''}" data-measure-idx="${i}" title="${l.isLoose ? 'Click to adjust weight/measure' : ''}">
                 ${esc(l.unit || 'pcs')}
@@ -4686,6 +4830,11 @@ async function vPos() {
     $('#posSubtot').textContent = fmt(sub);
     $('#tot').textContent = fmt(tot);
 
+    const kotWrap = $('#posKotNoteWrap');
+    if (kotWrap) {
+      kotWrap.style.display = cart.some(l => l.isKot) ? 'block' : 'none';
+    }
+
     if (posPaymentMethod === 'Split') {
       const half = Math.round((tot / 2) * 100) / 100;
       if (!$('#splitCashAmt').value || +$('#splitCashAmt').value <= 0) {
@@ -4706,6 +4855,10 @@ async function vPos() {
     const it = items.find(i => i.Id === id);
     if (!it) return;
     const isLoose = Boolean(it.IsLoose || (it.Unit && ['kg', 'g', 'm', 'l', 'ml', 'meter', 'liter'].includes(it.Unit.toLowerCase())));
+    const isKot = Boolean(it.IsKOT);
+    const promo = getBestItemDiscount(it, activeDiscounts);
+    const autoDisc = promo ? promo.pct : 0;
+    const promoName = promo ? promo.discount.Name : null;
 
     if (isLoose) {
       const existing = cart.find(c => c.id === id);
@@ -4719,10 +4872,12 @@ async function vPos() {
             name: it.Name,
             price: +it.Price,
             qty,
-            disc: 0,
+            disc: autoDisc,
+            promoName,
             stock: it.Stock,
             unit: it.Unit || 'kg',
-            isLoose: true
+            isLoose: true,
+            isKot
           });
         }
         drawCart(id);
@@ -4731,7 +4886,7 @@ async function vPos() {
     }
 
     const l = cart.find(c => c.id === id);
-    if ((l ? l.qty : 0) + 1 > it.Stock) return toast(t('notEnough'), 1);
+    if (!isKot && (l ? l.qty : 0) + 1 > it.Stock) return toast(t('notEnough'), 1);
 
     if (l) {
       l.qty++;
@@ -4741,10 +4896,12 @@ async function vPos() {
         name: it.Name,
         price: +it.Price,
         qty: 1,
-        disc: 0,
+        disc: autoDisc,
+        promoName,
         stock: it.Stock,
         unit: it.Unit || 'pcs',
-        isLoose: false
+        isLoose: false,
+        isKot
       });
     }
     drawCart(id);
@@ -4962,7 +5119,8 @@ async function vPos() {
         cashAmount: cashAmt,
         cardAmount: cardAmt,
         customerId: selectedCustId ? +selectedCustId : null,
-        shiftId: activeShift ? activeShift.Id : null
+        shiftId: activeShift ? activeShift.Id : null,
+        kotNote: $('#posKotNote')?.value?.trim() || ''
       });
       cart = [];
       receipt(r);
@@ -5018,7 +5176,7 @@ async function vPos() {
         const nextQty = Math.round((l.qty + step) * 1000) / 1000;
         if (nextQty <= 0) {
           cart.splice(idx, 1);
-        } else if (nextQty <= l.stock) {
+        } else if (l.isKot || nextQty <= l.stock) {
           l.qty = nextQty;
         } else {
           toast(t('notEnough'), 1);
@@ -5046,7 +5204,7 @@ async function vPos() {
         cart.splice(i, 1);
       } else {
         const val = l.isLoose ? (Math.round(v * 1000) / 1000) : Math.max(1, Math.round(v));
-        l.qty = Math.min(val, l.stock);
+        l.qty = l.isKot ? val : Math.min(val, l.stock);
       }
     } else {
       const v = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
@@ -5356,23 +5514,51 @@ async function vPos() {
 
 function receipt(r) {
   const settings = r.shopSettings || cachedReceiptSettings || {};
+  const kotLines = (Array.isArray(r.lines) ? r.lines : []).filter(l => l.isKot);
+  const hasKot = kotLines.length > 0 && settings.kotEnabled !== '0';
 
-  // Update dedicated thermal print container
+  // Update dedicated thermal print container (Customer Bill)
   const printArea = document.getElementById('printableReceiptArea');
   if (printArea) {
     printArea.innerHTML = renderStandardReceiptHtml(r, settings);
   }
 
-  // If Auto-Print is enabled, trigger printer immediately
+  // If Auto-Print is enabled, trigger Customer Bill printer immediately
   if (posAutoPrint) {
     window.print();
+  }
+
+  // If bill has KOT items, automatically print Kitchen Order Ticket (KOT) to the selected KOT printer
+  const sendKotToPrinter = async (showFeedback = false) => {
+    const kotHtml = renderKotReceiptHtml(r, settings);
+    if (!kotHtml) return;
+    try {
+      const res = await call('kot:print', {
+        html: wrapKotPrintHtml(kotHtml),
+        deviceName: settings.kotPrinter || ''
+      });
+      if (res && res.ok) {
+        toast(`🍳 Kitchen KOT sent to ${settings.kotPrinter || 'Default Kitchen Printer'}!`);
+      } else if (showFeedback) {
+        toast(`KOT printer notice: ${res?.error || 'Could not print silently'}`, 1);
+      }
+    } catch (err) {
+      if (showFeedback) toast(`KOT print error: ${err.message}`, 1);
+    }
+  };
+
+  if (hasKot) {
+    sendKotToPrinter(false);
   }
 
   // Display receipt modal with live thermal layout
   const m = modal(`
     <div style="display:flex; flex-direction:column; align-items:center;">
       <div style="display:flex; justify-content:space-between; align-items:center; width:100%; margin-bottom:12px;">
-        <h3 class="modal-title" style="margin:0;">🧾 ${t('checkout')} Completed</h3>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <h3 class="modal-title" style="margin:0;">🧾 ${t('checkout')} Completed</h3>
+          ${hasKot ? `<span class="pill ok" style="font-size:11px;">🍳 KOT Sent (${kotLines.length})</span>` : ''}
+        </div>
         <button class="modal-close-x" id="rc">✕</button>
       </div>
 
@@ -5382,6 +5568,7 @@ function receipt(r) {
 
       <div class="modal-actions" style="margin-top:16px; width:100%;">
         <button class="btn btn-ghost" id="rcBtn">${t('close')} (Enter)</button>
+        ${hasKot ? `<button class="btn btn-outline" id="rkotBtn">🍳 Reprint KOT</button>` : ''}
         <button class="btn btn-primary" id="rpBtn">🖨️ ${t('print')}</button>
       </div>
     </div>
@@ -5396,6 +5583,8 @@ function receipt(r) {
   m.querySelector('#rc').onclick = closeIt;
   m.querySelector('#rcBtn').onclick = closeIt;
   m.querySelector('#rpBtn').onclick = () => window.print();
+  const rkotBtn = m.querySelector('#rkotBtn');
+  if (rkotBtn) rkotBtn.onclick = () => sendKotToPrinter(true);
 
   const onKey = e => {
     if (e.key === 'Enter' || e.key === 'Escape') {
@@ -5692,8 +5881,12 @@ async function vReloads() {
    VIEW: RECEIPT CUSTOMIZATION & LIVE THERMAL PREVIEW
    ========================================================================== */
 async function vReceiptSettings() {
-  const s = await call('settings:getReceipt');
+  const [s, printers] = await Promise.all([
+    call('settings:getReceipt'),
+    call('printers:list').catch(() => [])
+  ]);
   cachedReceiptSettings = s;
+  let printerList = Array.isArray(printers) ? printers : [];
 
   $('#view').innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
@@ -5773,6 +5966,46 @@ async function vReceiptSettings() {
           <input type="checkbox" id="rAutoPrint" ${s.receiptAutoPrint === '1' ? 'checked' : ''} style="width:18px; height:18px;">
           <span style="font-weight:700; font-size:13px;">${t('autoPrintReceipt')}</span>
         </label>
+
+        <!-- Kitchen Order Ticket (KOT) Dual-Printer Settings -->
+        <div style="background:rgba(245,158,11,0.06); border:1px solid rgba(245,158,11,0.3); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <b style="font-size:13.5px; color:var(--text-main);">🍳 Kitchen Order Ticket (KOT) Printer</b>
+              <div class="muted small">When a bill has KOT items (e.g. Fried Rice, Kottu), automatically print a Kitchen Ticket to this 2nd printer.</div>
+            </div>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:700; font-size:12.5px;">
+              <input type="checkbox" id="rKotEnabled" ${s.kotEnabled !== '0' ? 'checked' : ''} style="width:16px; height:16px; accent-color:var(--brand);">
+              <span>Auto-Print KOT</span>
+            </label>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1.5fr 1fr; gap:10px; align-items:end;">
+            <label class="field-wrap">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span class="field-label">Select Kitchen KOT Printer</span>
+                <button type="button" id="btnRefreshPrinters" class="btn btn-ghost btn-sm" style="font-size:11px; padding:1px 6px; height:auto;">🔄 Refresh</button>
+              </div>
+              <select id="rKotPrinter">
+                <option value="">-- System Default Printer --</option>
+                ${printerList.map(p => `<option value="${esc(p.name)}" ${s.kotPrinter === p.name ? 'selected' : ''}>${esc(p.displayName || p.name)}${p.isDefault ? ' (Default)' : ''}</option>`).join('')}
+                ${s.kotPrinter && !printerList.some(p => p.name === s.kotPrinter) ? `<option value="${esc(s.kotPrinter)}" selected>${esc(s.kotPrinter)} (Saved)</option>` : ''}
+              </select>
+            </label>
+
+            <label class="field-wrap">
+              <span class="field-label">KOT Paper Width</span>
+              <select id="rKotPaperWidth">
+                <option value="80mm" ${(s.kotPaperWidth || '80mm') === '80mm' ? 'selected' : ''}>80mm Kitchen Roll</option>
+                <option value="58mm" ${s.kotPaperWidth === '58mm' ? 'selected' : ''}>58mm Compact Roll</option>
+              </select>
+            </label>
+          </div>
+
+          <div style="display:flex; justify-content:flex-end;">
+            <button type="button" class="btn btn-sm btn-outline" id="btnTestKotPrint">🧪 Test Print KOT</button>
+          </div>
+        </div>
       </div>
 
       <!-- Right: Live Simulated Thermal Receipt Preview -->
@@ -5792,7 +6025,10 @@ async function vReceiptSettings() {
     receiptHeader: $('#rReceiptHeader').value,
     receiptFooter: $('#rReceiptFooter').value,
     receiptPaperWidth: $('#rPaperWidth').value,
-    receiptAutoPrint: $('#rAutoPrint').checked ? '1' : '0'
+    receiptAutoPrint: $('#rAutoPrint').checked ? '1' : '0',
+    kotEnabled: $('#rKotEnabled')?.checked ? '1' : '0',
+    kotPrinter: $('#rKotPrinter')?.value || '',
+    kotPaperWidth: $('#rKotPaperWidth')?.value || '80mm'
   });
 
   const sampleReceiptData = {
@@ -5855,6 +6091,47 @@ async function vReceiptSettings() {
       window.print();
     }
   };
+
+  const refreshPrintersBtn = $('#btnRefreshPrinters');
+  if (refreshPrintersBtn) {
+    refreshPrintersBtn.onclick = async () => {
+      try {
+        printerList = await call('printers:list');
+        const sel = $('#rKotPrinter');
+        const curVal = sel.value;
+        sel.innerHTML = `<option value="">-- System Default Printer --</option>` +
+          printerList.map(p => `<option value="${esc(p.name)}" ${curVal === p.name ? 'selected' : ''}>${esc(p.displayName || p.name)}${p.isDefault ? ' (Default)' : ''}</option>`).join('');
+        toast(`Found ${printerList.length} printer(s)`);
+      } catch (err) {
+        toast(err.message, 1);
+      }
+    };
+  }
+
+  const testKotBtn = $('#btnTestKotPrint');
+  if (testKotBtn) {
+    testKotBtn.onclick = async () => {
+      const cfg = getFormCfg();
+      const sampleKotData = {
+        invoiceNo: 'INV-TEST-01',
+        createdAt: new Date().toISOString(),
+        cashier: me?.fullName || 'Cashier',
+        kotNote: 'Table 4 · Less Spicy',
+        lines: [
+          { name: 'Chicken Fried Rice', qty: 2, unit: 'pcs', isKot: true },
+          { name: 'Chicken Kottu', qty: 1, unit: 'pcs', isKot: true }
+        ]
+      };
+      const kotHtml = renderKotReceiptHtml(sampleKotData, cfg);
+      try {
+        const res = await call('kot:print', { html: wrapKotPrintHtml(kotHtml), deviceName: cfg.kotPrinter || '' });
+        if (res && res.ok) toast(`Test KOT sent to ${cfg.kotPrinter || 'Default Printer'}!`);
+        else toast(`Test KOT failed: ${res?.error || 'Check printer connection'}`, 1);
+      } catch (err) {
+        toast(err.message, 1);
+      }
+    };
+  }
 
   $('#btnSaveReceipt').onclick = async () => {
     try {
@@ -6131,6 +6408,7 @@ async function vItems() {
                   `)}
                   <div>
                     <b>${esc(i.Name)}</b>
+                    ${i.IsKOT ? `<span class="pill warn" style="font-size:10px; padding:1px 6px; font-weight:800; margin-left:4px;">🍳 KOT</span>` : ''}
                     ${i.IsLoose ? `<span class="pill" style="font-size:10px; padding:1px 6px; background:rgba(99,102,241,0.12); color:var(--brand); font-weight:700; margin-left:4px;">Loose (${esc(i.Unit || 'kg')})</span>` : ''}
                     ${i.ImageUrl ? `<small style="display:block; color:#10b981; font-size:10px; font-weight:700;">✓ Photo Set</small>` : ''}
                   </div>
@@ -6138,7 +6416,7 @@ async function vItems() {
               </td>
               <td><span class="pill info">${esc(i.Category)}</span></td>
               <td><b>${fmt(i.Price)}</b> <small class="muted" style="font-size:11px;">/ ${esc(i.Unit || 'pcs')}</small></td>
-              <td><span class="pill ${i.Stock <= 5 ? 'no' : 'ok'}">${Number.isInteger(+i.Stock) ? i.Stock : (+i.Stock).toFixed(3)} ${esc(i.Unit || 'pcs')}</span></td>
+              <td>${i.IsKOT ? `<span class="pill warn" style="font-weight:800;">🍳 Made to Order</span>` : `<span class="pill ${i.Stock <= 5 ? 'no' : 'ok'}">${Number.isInteger(+i.Stock) ? i.Stock : (+i.Stock).toFixed(3)} ${esc(i.Unit || 'pcs')}</span>`}</td>
               <td><code class="muted">${esc(i.Barcode || '—')}</code></td>
               <td style="text-align:right;">
                 <button class="btn btn-sm btn-ghost" data-a="barcode" data-id="${i.Id}" title="Generate Barcode Sticker">🏷️ Label</button>
@@ -6200,6 +6478,9 @@ const itemForm = (it = {}) => {
   const namePlaceholder = currentShopProfile?.itemNamePlaceholder || (isRestaurant ? 'e.g. Paratha, Chicken Kottu, Milk Tea' : 'e.g. Product Name, Brand, Size');
   const catPlaceholder = (catNames[0] && catNames[1]) ? `e.g. ${catNames[0]}, ${catNames[1]}` : 'e.g. Category Name';
 
+  const isFoodMode = ['restaurant', 'bakery'].includes(currentShopType) || Boolean(it.IsKOT);
+  const initIsKot = it.Id ? Boolean(it.IsKOT) : isFoodMode;
+
   const m = modal(`
     <div class="modal-header">
       <h3 class="modal-title">${it.Id ? t('editItem') : t('newItem')}</h3>
@@ -6207,6 +6488,29 @@ const itemForm = (it = {}) => {
     </div>
 
     <form id="itemFormModal" class="auth-form" style="gap:12px;">
+      ${isFoodMode ? `
+        <!-- Restaurant / Bakery Item Mode Selector (KOT Made-to-Order vs Retail Stocked) -->
+        <div style="background:var(--bg-input); border:1px solid var(--border-card); border-radius:10px; padding:10px 12px;">
+          <span class="field-label" style="display:block; margin-bottom:6px; font-weight:800;">Item Preparation Type *</span>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <label style="display:flex; align-items:flex-start; gap:8px; background:var(--bg-card); border:1.5px solid ${initIsKot ? 'var(--brand)' : 'var(--border-card)'}; border-radius:8px; padding:8px 10px; cursor:pointer;">
+              <input type="radio" name="itemKotType" value="kot" ${initIsKot ? 'checked' : ''} style="margin-top:3px; accent-color:var(--brand);">
+              <div>
+                <b style="font-size:12.5px;">🍳 Kitchen / Made-to-Order (KOT)</b>
+                <small class="muted" style="display:block; font-size:10.5px;">No stock qty needed (e.g. Fried Rice, Kottu). Prints Kitchen KOT.</small>
+              </div>
+            </label>
+            <label style="display:flex; align-items:flex-start; gap:8px; background:var(--bg-card); border:1.5px solid ${!initIsKot ? 'var(--brand)' : 'var(--border-card)'}; border-radius:8px; padding:8px 10px; cursor:pointer;">
+              <input type="radio" name="itemKotType" value="retail" ${!initIsKot ? 'checked' : ''} style="margin-top:3px; accent-color:var(--brand);">
+              <div>
+                <b style="font-size:12.5px;">🛍️ Retail / Stocked Item</b>
+                <small class="muted" style="display:block; font-size:10.5px;">Tracks stock quantity (e.g. Drinks, Bottles). No KOT.</small>
+              </div>
+            </label>
+          </div>
+        </div>
+      ` : ''}
+
       <label class="field-wrap">
         <span class="field-label">${t('name')} *</span>
         <input id="formItemName" value="${esc(it.Name || '')}" placeholder="${esc(namePlaceholder)}" required autofocus autocomplete="off">
@@ -6244,10 +6548,14 @@ const itemForm = (it = {}) => {
           <input id="formItemPrice" type="number" min="0" step="0.01" value="${it.Price != null ? it.Price : ''}" placeholder="0.00" required>
         </label>
 
-        <label class="field-wrap">
+        <label class="field-wrap" id="formStockWrap" style="${initIsKot ? 'display:none;' : ''}">
           <span class="field-label">${t('stockQty')} *</span>
-          <input id="formItemStock" type="number" min="0" step="0.001" value="${it.Stock != null ? it.Stock : 50}" placeholder="0" required>
+          <input id="formItemStock" type="number" min="0" step="0.001" value="${it.Stock != null ? it.Stock : 50}" placeholder="0" ${initIsKot ? '' : 'required'}>
         </label>
+        <div class="field-wrap" id="formKotStockNote" style="${initIsKot ? '' : 'display:none;'} justify-content:center; background:rgba(245,158,11,0.08); border:1px dashed rgba(245,158,11,0.4); border-radius:10px; padding:8px 12px;">
+          <span style="font-size:12px; font-weight:800; color:#d97706;">∞ Made to Order (KOT)</span>
+          <small class="muted" style="font-size:10.5px;">Prepared per order — no stock qty needed.</small>
+        </div>
 
         <label class="field-wrap">
           <span class="field-label">Unit of Measure *</span>
@@ -6389,6 +6697,21 @@ const itemForm = (it = {}) => {
     };
   }
 
+  const stockWrap = m.querySelector('#formStockWrap');
+  const stockInp = m.querySelector('#formItemStock');
+  const kotNoteEl = m.querySelector('#formKotStockNote');
+  m.querySelectorAll('input[name="itemKotType"]').forEach(radio => {
+    radio.onchange = () => {
+      const isKot = radio.value === 'kot' && radio.checked;
+      if (stockWrap) stockWrap.style.display = isKot ? 'none' : '';
+      if (kotNoteEl) kotNoteEl.style.display = isKot ? '' : 'none';
+      if (stockInp) {
+        if (isKot) stockInp.removeAttribute('required');
+        else stockInp.setAttribute('required', 'required');
+      }
+    };
+  });
+
   m.querySelectorAll('[data-x]').forEach(el => el.onclick = m.close);
 
   m.querySelector('#itemFormModal').onsubmit = async e => {
@@ -6396,7 +6719,9 @@ const itemForm = (it = {}) => {
     const name = nameInput.value.trim();
     const category = catInput.value.trim();
     const price = parseFloat(m.querySelector('#formItemPrice').value) || 0;
-    const stock = Math.round((parseFloat(m.querySelector('#formItemStock').value) || 0) * 1000) / 1000;
+    const kotRadio = m.querySelector('input[name="itemKotType"]:checked');
+    const isKot = kotRadio ? kotRadio.value === 'kot' : Boolean(it.IsKOT);
+    const stock = isKot ? 0 : Math.round((parseFloat(stockInp.value) || 0) * 1000) / 1000;
     const barcode = m.querySelector('#formItemBarcode').value.trim();
     const imageUrl = imgInput.value.trim() || currentImageUrl || null;
     const unit = unitSelect ? unitSelect.value : 'pcs';
@@ -6412,7 +6737,8 @@ const itemForm = (it = {}) => {
         barcode,
         imageUrl,
         unit,
-        isLoose
+        isLoose,
+        isKot
       });
       m.close();
       toast(t('saved'));
@@ -6422,6 +6748,580 @@ const itemForm = (it = {}) => {
     }
   };
 };
+
+/* ==========================================================================
+   VIEW: SEASONAL & ITEM/CATEGORY DISCOUNTS (PROMOTIONS ENGINE)
+   ========================================================================== */
+const SEASON_PRESETS = [
+  { key: 'Christmas', icon: '🎄', label: 'Christmas Sale', defaultName: 'Christmas Seasonal Sale' },
+  { key: 'Sinhala Awurudu', icon: '🌞', label: 'Sinhala & Tamil New Year', defaultName: 'Sinhala & Tamil Awurudu Sale' },
+  { key: 'Vesak', icon: '🏮', label: 'Vesak Promotion', defaultName: 'Vesak Festival Offer' },
+  { key: 'Deepavali', icon: '🪔', label: 'Deepavali Special', defaultName: 'Deepavali Celebration Offer' },
+  { key: 'Ramadan / Eid', icon: '🌙', label: 'Ramadan / Eid Sale', defaultName: 'Eid Mubarak Special' },
+  { key: 'Black Friday', icon: '⚡', label: 'Flash / Weekend Sale', defaultName: 'Weekend Flash Discount' },
+  { key: 'Clearance', icon: '🏷️', label: 'Stock Clearance', defaultName: 'Clearance Discount' },
+  { key: 'Custom', icon: '✨', label: 'Custom Campaign', defaultName: '' }
+];
+
+function getDiscountStatusInfo(d) {
+  const now = Date.now();
+  const vf = d.ValidFrom ? new Date(d.ValidFrom).getTime() : null;
+  const vt = d.ValidTo ? new Date(d.ValidTo).getTime() : null;
+
+  if (!d.Active) return { key: 'paused', label: 'Paused (OFF)', pillClass: 'no', icon: '⏸️' };
+  if (vf && now < vf) return { key: 'scheduled', label: 'Scheduled', pillClass: 'info', icon: '🕒' };
+  if (vt && now > vt) return { key: 'expired', label: 'Expired', pillClass: 'warn', icon: '⌛' };
+  return { key: 'active', label: 'Active Now', pillClass: 'ok', icon: '●' };
+}
+
+function toLocalDatetimeInputVal(dt) {
+  if (!dt) return '';
+  const d = new Date(dt);
+  if (isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function showDiscountModal(existing = null, presetKey = null, onComplete = null) {
+  const [allItems, allCats] = await Promise.all([
+    call('items:list').catch(() => []),
+    call('categories:list').catch(() => [])
+  ]);
+
+  const templateCats = currentShopProfile?.categories || [];
+  const categoryList = [...new Set([
+    ...(allCats || []).map(c => c.Name),
+    ...allItems.map(i => i.Category).filter(Boolean),
+    ...templateCats
+  ])].sort();
+
+  const preset = presetKey ? SEASON_PRESETS.find(p => p.key === presetKey) : null;
+  const isEdit = Boolean(existing && existing.Id);
+
+  const initName = isEdit ? existing.Name : (preset?.defaultName || '');
+  const initSeason = isEdit ? (existing.SeasonTag || 'Custom') : (preset?.key || 'Custom');
+  const initScope = isEdit ? (existing.Scope || 'Item') : 'Item';
+  const initType = isEdit ? (existing.DiscountType || 'Percent') : 'Percent';
+  const initVal = isEdit ? existing.DiscountValue : 10;
+  const initActive = isEdit ? Boolean(existing.Active) : true;
+  const initFrom = isEdit ? toLocalDatetimeInputVal(existing.ValidFrom) : '';
+  const initTo = isEdit ? toLocalDatetimeInputVal(existing.ValidTo) : '';
+  const initNotes = isEdit ? (existing.Notes || '') : '';
+
+  const selectedItemIds = new Set(isEdit && initScope === 'Item' ? (existing.targets || []).map(Number) : []);
+  const selectedCats = new Set(isEdit && initScope === 'Category' ? (existing.targets || []).map(String) : []);
+
+  const m = modal(`
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:22px;">🏷️</span>
+        <div>
+          <h3 class="modal-title" style="margin:0;">${isEdit ? 'Edit Discount Campaign' : 'Create New Discount / Seasonal Offer'}</h3>
+          <small class="muted">Apply discounts item-by-item, by category, or storewide with optional schedule</small>
+        </div>
+      </div>
+      <button class="modal-close-x" data-x>✕</button>
+    </div>
+
+    <form id="discountForm" style="max-height:76vh; overflow-y:auto; padding-right:4px; display:flex; flex-direction:column; gap:14px;">
+      <!-- Row 1: Name & Season -->
+      <div style="display:grid; grid-template-columns:1.5fr 1fr; gap:12px;">
+        <label class="field-wrap">
+          <span class="field-label">Campaign / Discount Name *</span>
+          <input id="discName" type="text" value="${esc(initName)}" placeholder="e.g. Sinhala Awurudu 15% Off" required autofocus>
+        </label>
+        <label class="field-wrap">
+          <span class="field-label">Season / Occasion Tag</span>
+          <select id="discSeason">
+            ${SEASON_PRESETS.map(p => `<option value="${esc(p.key)}" ${initSeason === p.key ? 'selected' : ''}>${p.icon} ${esc(p.label)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+
+      <!-- Row 2: Discount Type, Value & Status -->
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px;">
+        <label class="field-wrap">
+          <span class="field-label">Discount Type *</span>
+          <select id="discType">
+            <option value="Percent" ${initType === 'Percent' ? 'selected' : ''}>Percentage (% OFF)</option>
+            <option value="Fixed" ${initType === 'Fixed' ? 'selected' : ''}>Fixed Amount (LKR OFF)</option>
+          </select>
+        </label>
+        <label class="field-wrap">
+          <span class="field-label" id="discValLabel">${initType === 'Percent' ? 'Discount % (1 - 100) *' : 'Discount Amount (LKR) *'}</span>
+          <input id="discValue" type="number" min="0.01" step="0.01" max="${initType === 'Percent' ? '100' : '999999'}" value="${initVal}" required style="font-weight:800; font-size:15px;">
+        </label>
+        <div class="field-wrap" style="justify-content:flex-end;">
+          <span class="field-label">Status</span>
+          <label style="display:flex; align-items:center; gap:8px; background:var(--bg-input); border:1px solid var(--border-card); border-radius:8px; padding:8px 12px; cursor:pointer;">
+            <input id="discActive" type="checkbox" ${initActive ? 'checked' : ''} style="width:16px; height:16px; accent-color:var(--brand);">
+            <span style="font-weight:700; font-size:13px;">Active (ON)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Row 3: Scope Selector -->
+      <div style="background:var(--bg-input); border:1px solid var(--border-card); border-radius:12px; padding:14px;">
+        <span class="field-label" style="display:block; margin-bottom:8px; font-weight:800;">Apply Discount To: *</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <button type="button" class="btn btn-sm ${initScope === 'Item' ? 'btn-primary' : 'btn-outline'} scope-tab-btn" data-scope="Item">📦 Specific Item(s) (Item-by-Item)</button>
+          <button type="button" class="btn btn-sm ${initScope === 'Category' ? 'btn-primary' : 'btn-outline'} scope-tab-btn" data-scope="Category">📂 Category(ies)</button>
+          <button type="button" class="btn btn-sm ${initScope === 'All' ? 'btn-primary' : 'btn-outline'} scope-tab-btn" data-scope="All">🏪 Storewide (All Items)</button>
+        </div>
+
+        <!-- Item Picker Panel -->
+        <div id="scopeItemPanel" style="display:${initScope === 'Item' ? 'block' : 'none'};">
+          <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
+            <input id="discItemSearch" type="text" placeholder="Search items by name, category or barcode..." style="flex:1; padding:7px 10px; font-size:12.5px;">
+            <button type="button" class="btn btn-sm btn-ghost" id="btnDiscItemsAll">Select Visible</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btnDiscItemsClear">Clear</button>
+          </div>
+          <div id="discItemList" style="max-height:190px; overflow-y:auto; background:var(--bg-card); border:1px solid var(--border-card); border-radius:8px; padding:6px;"></div>
+          <div class="muted small" id="discItemCount" style="margin-top:6px; font-weight:700;"></div>
+        </div>
+
+        <!-- Category Picker Panel -->
+        <div id="scopeCatPanel" style="display:${initScope === 'Category' ? 'block' : 'none'};">
+          <div style="display:flex; gap:8px; margin-bottom:8px; justify-content:space-between; align-items:center;">
+            <span class="muted small">Select one or more categories to apply this discount to all items inside them:</span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-sm btn-ghost" id="btnDiscCatsAll">Select All</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="btnDiscCatsClear">Clear</button>
+            </div>
+          </div>
+          <div id="discCatList" style="max-height:170px; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:8px;">
+            ${categoryList.map(c => `
+              <label style="display:flex; align-items:center; gap:8px; background:var(--bg-card); border:1px solid var(--border-card); border-radius:8px; padding:8px 10px; cursor:pointer; font-size:12.5px;">
+                <input type="checkbox" class="disc-cat-chk" value="${esc(c)}" ${selectedCats.has(c) ? 'checked' : ''} style="accent-color:var(--brand);">
+                <span style="font-weight:700;">${esc(c)}</span>
+              </label>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Storewide Panel -->
+        <div id="scopeAllPanel" style="display:${initScope === 'All' ? 'block' : 'none'}; font-size:13px; color:var(--text-main); padding:6px 4px;">
+          ✅ This discount will automatically apply to <b>every active product</b> in your store while enabled.
+        </div>
+      </div>
+
+      <!-- Row 4: Optional Time Range -->
+      <div style="background:var(--bg-input); border:1px solid var(--border-card); border-radius:12px; padding:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+          <div>
+            <b style="font-size:13px;">🕒 Valid Time Range (Optional)</b>
+            <div class="muted small">Leave blank to keep the discount active indefinitely until you turn it OFF.</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-sm btn-ghost" id="btnPresetToday">Today</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btnPreset7Days">Next 7 Days</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btnClearDates">Clear (Always Valid)</button>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <label class="field-wrap">
+            <span class="field-label">Valid From (Optional)</span>
+            <input id="discValidFrom" type="datetime-local" value="${esc(initFrom)}">
+          </label>
+          <label class="field-wrap">
+            <span class="field-label">Valid To (Optional)</span>
+            <input id="discValidTo" type="datetime-local" value="${esc(initTo)}">
+          </label>
+        </div>
+      </div>
+
+      <label class="field-wrap">
+        <span class="field-label">Notes (Optional)</span>
+        <input id="discNotes" type="text" value="${esc(initNotes)}" placeholder="e.g. Applies to holiday gift packs & soft drinks">
+      </label>
+
+      <div class="modal-actions" style="margin-top:6px;">
+        <button type="button" class="btn btn-ghost" data-x>Cancel</button>
+        <button type="submit" class="btn btn-primary" style="font-weight:800;">💾 ${isEdit ? 'Update Discount' : 'Save & Activate Discount'}</button>
+      </div>
+    </form>
+  `, true);
+
+  m.querySelectorAll('[data-x]').forEach(el => el.onclick = m.close);
+
+  let currentScope = initScope;
+
+  // Type change handler
+  const typeSel = m.querySelector('#discType');
+  const valInp = m.querySelector('#discValue');
+  const valLbl = m.querySelector('#discValLabel');
+  typeSel.onchange = () => {
+    if (typeSel.value === 'Percent') {
+      valLbl.textContent = 'Discount % (1 - 100) *';
+      valInp.max = '100';
+    } else {
+      valLbl.textContent = 'Discount Amount (LKR) *';
+      valInp.max = '999999';
+    }
+  };
+
+  // Scope tab switching
+  m.querySelectorAll('.scope-tab-btn').forEach(btn => {
+    btn.onclick = () => {
+      currentScope = btn.dataset.scope;
+      m.querySelectorAll('.scope-tab-btn').forEach(b => {
+        b.className = `btn btn-sm ${b.dataset.scope === currentScope ? 'btn-primary' : 'btn-outline'} scope-tab-btn`;
+      });
+      m.querySelector('#scopeItemPanel').style.display = currentScope === 'Item' ? 'block' : 'none';
+      m.querySelector('#scopeCatPanel').style.display = currentScope === 'Category' ? 'block' : 'none';
+      m.querySelector('#scopeAllPanel').style.display = currentScope === 'All' ? 'block' : 'none';
+    };
+  });
+
+  // Render & search items checklist
+  const itemSearchInp = m.querySelector('#discItemSearch');
+  const itemListEl = m.querySelector('#discItemList');
+  const itemCountEl = m.querySelector('#discItemCount');
+
+  const renderItemChecklist = () => {
+    const q = (itemSearchInp.value || '').trim().toLowerCase();
+    const filtered = allItems.filter(it =>
+      !q ||
+      it.Name.toLowerCase().includes(q) ||
+      (it.Category || '').toLowerCase().includes(q) ||
+      (it.Barcode || '').toLowerCase().includes(q)
+    );
+    itemListEl.innerHTML = filtered.slice(0, 120).map(it => `
+      <label style="display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border-bottom:1px solid var(--border-card); cursor:pointer; font-size:12.5px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <input type="checkbox" class="disc-item-chk" value="${it.Id}" ${selectedItemIds.has(it.Id) ? 'checked' : ''} style="accent-color:var(--brand);">
+          <div>
+            <b>${esc(it.Name)}</b>
+            <span class="muted small" style="margin-left:6px;">[${esc(it.Category || 'General')}]</span>
+          </div>
+        </div>
+        <span style="font-family:monospace; font-weight:700;">${fmt(it.Price)}</span>
+      </label>
+    `).join('') || `<div class="muted small" style="text-align:center; padding:16px;">No items match "${esc(q)}"</div>`;
+    itemCountEl.textContent = `${selectedItemIds.size} item(s) selected`;
+
+    itemListEl.querySelectorAll('.disc-item-chk').forEach(chk => {
+      chk.onchange = () => {
+        const id = +chk.value;
+        if (chk.checked) selectedItemIds.add(id);
+        else selectedItemIds.delete(id);
+        itemCountEl.textContent = `${selectedItemIds.size} item(s) selected`;
+      };
+    });
+  };
+  renderItemChecklist();
+  itemSearchInp.oninput = renderItemChecklist;
+
+  m.querySelector('#btnDiscItemsAll').onclick = () => {
+    itemListEl.querySelectorAll('.disc-item-chk').forEach(chk => {
+      chk.checked = true;
+      selectedItemIds.add(+chk.value);
+    });
+    itemCountEl.textContent = `${selectedItemIds.size} item(s) selected`;
+  };
+  m.querySelector('#btnDiscItemsClear').onclick = () => {
+    selectedItemIds.clear();
+    renderItemChecklist();
+  };
+
+  m.querySelector('#btnDiscCatsAll').onclick = () => {
+    m.querySelectorAll('.disc-cat-chk').forEach(chk => { chk.checked = true; });
+  };
+  m.querySelector('#btnDiscCatsClear').onclick = () => {
+    m.querySelectorAll('.disc-cat-chk').forEach(chk => { chk.checked = false; });
+  };
+
+  // Date quick presets
+  m.querySelector('#btnPresetToday').onclick = () => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59);
+    m.querySelector('#discValidFrom').value = toLocalDatetimeInputVal(start);
+    m.querySelector('#discValidTo').value = toLocalDatetimeInputVal(end);
+  };
+  m.querySelector('#btnPreset7Days').onclick = () => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0);
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, 23, 59);
+    m.querySelector('#discValidFrom').value = toLocalDatetimeInputVal(start);
+    m.querySelector('#discValidTo').value = toLocalDatetimeInputVal(end);
+  };
+  m.querySelector('#btnClearDates').onclick = () => {
+    m.querySelector('#discValidFrom').value = '';
+    m.querySelector('#discValidTo').value = '';
+  };
+
+  // Submit form
+  m.querySelector('#discountForm').onsubmit = async e => {
+    e.preventDefault();
+    const name = m.querySelector('#discName').value.trim();
+    const seasonTag = m.querySelector('#discSeason').value;
+    const discountType = typeSel.value;
+    const discountValue = parseFloat(valInp.value);
+    const active = m.querySelector('#discActive').checked;
+    const validFrom = m.querySelector('#discValidFrom').value || null;
+    const validTo = m.querySelector('#discValidTo').value || null;
+    const notes = m.querySelector('#discNotes').value.trim();
+
+    let targets = [];
+    if (currentScope === 'Item') {
+      targets = [...selectedItemIds];
+    } else if (currentScope === 'Category') {
+      targets = [...m.querySelectorAll('.disc-cat-chk:checked')].map(c => c.value);
+    }
+
+    try {
+      await call('discounts:save', {
+        id: isEdit ? existing.Id : null,
+        name,
+        seasonTag,
+        scope: currentScope,
+        targets,
+        discountType,
+        discountValue,
+        validFrom,
+        validTo,
+        active,
+        notes
+      });
+      m.close();
+      toast(isEdit ? 'Discount campaign updated!' : 'Discount campaign created!');
+      if (typeof onComplete === 'function') onComplete();
+    } catch (err) {
+      toast(err.message, 1);
+    }
+  };
+}
+
+async function vDiscounts() {
+  const [discounts, allItems] = await Promise.all([
+    call('discounts:list').catch(() => []),
+    call('items:list').catch(() => [])
+  ]);
+
+  const itemNameMap = new Map(allItems.map(it => [Number(it.Id), it.Name]));
+  let filterStatus = 'all';
+  let searchQ = '';
+
+  const counts = { active: 0, scheduled: 0, paused: 0, expired: 0 };
+  discounts.forEach(d => {
+    const st = getDiscountStatusInfo(d);
+    if (counts[st.key] !== undefined) counts[st.key]++;
+  });
+
+  const formatTargets = d => {
+    if (d.Scope === 'All') return `<span class="pill info">🏪 All Store Items</span>`;
+    const list = Array.isArray(d.targets) ? d.targets : [];
+    if (d.Scope === 'Category') {
+      const names = list.slice(0, 3).map(c => esc(c)).join(', ');
+      const extra = list.length > 3 ? ` +${list.length - 3} more` : '';
+      return `<span class="pill" style="background:rgba(99,102,241,0.1); color:var(--brand);">📂 ${list.length} Cat: ${names}${extra}</span>`;
+    }
+    const names = list.slice(0, 2).map(id => esc(itemNameMap.get(Number(id)) || `#${id}`)).join(', ');
+    const extra = list.length > 2 ? ` +${list.length - 2} more` : '';
+    return `<span class="pill" style="background:rgba(16,185,129,0.1); color:#059669;">📦 ${list.length} Item(s): ${names}${extra}</span>`;
+  };
+
+  const formatValidity = d => {
+    if (!d.ValidFrom && !d.ValidTo) {
+      return `<span class="muted small">∞ Always Valid (No Expiry)</span>`;
+    }
+    const fStr = d.ValidFrom ? new Date(d.ValidFrom).toLocaleString('en-LK', { dateStyle: 'medium', timeStyle: 'short' }) : 'Now';
+    const tStr = d.ValidTo ? new Date(d.ValidTo).toLocaleString('en-LK', { dateStyle: 'medium', timeStyle: 'short' }) : 'No End';
+    return `<div style="font-size:11.5px; line-height:1.4;"><b>From:</b> ${esc(fStr)}<br><b>To:</b> ${esc(tStr)}</div>`;
+  };
+
+  $('#view').innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+      <div>
+        <h2 style="margin:0; font-size:22px; font-weight:800; display:flex; align-items:center; gap:8px;">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2">${ICON.discounts}</svg>
+          <span>${t('discounts')}</span>
+        </h2>
+        <span class="muted small">${t('discountsDesc')}</span>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-sm btn-outline btn-season-quick" data-preset="Christmas">🎄 + Christmas</button>
+        <button class="btn btn-sm btn-outline btn-season-quick" data-preset="Sinhala Awurudu">🌞 + Awurudu</button>
+        <button class="btn btn-sm btn-outline btn-season-quick" data-preset="Vesak">🏮 + Vesak</button>
+        <button class="btn btn-sm btn-primary" id="btnNewDiscount" style="font-weight:800;">+ New Discount</button>
+      </div>
+    </div>
+
+    <!-- 4 Status Summary KPI Cards -->
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px; margin-bottom:20px;">
+      <div class="fin-stat-card" style="border-left:5px solid #10b981; padding:16px;">
+        <div class="stat-text-col">
+          <span class="stat-label-title">Active Now</span>
+          <span style="font-size:24px; font-weight:900; color:#10b981;">${counts.active}</span>
+        </div>
+        <span style="font-size:24px;">🏷️</span>
+      </div>
+      <div class="fin-stat-card" style="border-left:5px solid #3b82f6; padding:16px;">
+        <div class="stat-text-col">
+          <span class="stat-label-title">Scheduled (Upcoming)</span>
+          <span style="font-size:24px; font-weight:900; color:#3b82f6;">${counts.scheduled}</span>
+        </div>
+        <span style="font-size:24px;">🕒</span>
+      </div>
+      <div class="fin-stat-card" style="border-left:5px solid #ef4444; padding:16px;">
+        <div class="stat-text-col">
+          <span class="stat-label-title">Paused (Turned OFF)</span>
+          <span style="font-size:24px; font-weight:900; color:#ef4444;">${counts.paused}</span>
+        </div>
+        <span style="font-size:24px;">⏸️</span>
+      </div>
+      <div class="fin-stat-card" style="border-left:5px solid #f59e0b; padding:16px;">
+        <div class="stat-text-col">
+          <span class="stat-label-title">Expired</span>
+          <span style="font-size:24px; font-weight:900; color:#f59e0b;">${counts.expired}</span>
+        </div>
+        <span style="font-size:24px;">⌛</span>
+      </div>
+    </div>
+
+    <!-- Filter & Search Bar -->
+    <div class="table-card">
+      <div style="padding:14px 18px; border-bottom:1px solid var(--border-card); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;" id="discFilterTabs">
+          <button class="btn btn-sm btn-primary disc-filter-btn" data-f="all">All (${discounts.length})</button>
+          <button class="btn btn-sm btn-ghost disc-filter-btn" data-f="active">● Active (${counts.active})</button>
+          <button class="btn btn-sm btn-ghost disc-filter-btn" data-f="scheduled">🕒 Scheduled (${counts.scheduled})</button>
+          <button class="btn btn-sm btn-ghost disc-filter-btn" data-f="paused">⏸️ Paused (${counts.paused})</button>
+          <button class="btn btn-sm btn-ghost disc-filter-btn" data-f="expired">⌛ Expired (${counts.expired})</button>
+        </div>
+        <input id="discSearchBox" type="text" placeholder="Search discounts or season..." style="min-width:240px; padding:7px 12px; font-size:13px;">
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Campaign & Season</th>
+            <th>Applies To (Scope)</th>
+            <th>Discount</th>
+            <th>Valid Time Range</th>
+            <th>Live Status</th>
+            <th>ON / OFF</th>
+            <th style="text-align:right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="discTbody"></tbody>
+      </table>
+    </div>
+  `;
+
+  const renderRows = () => {
+    const rows = discounts.filter(d => {
+      const st = getDiscountStatusInfo(d);
+      if (filterStatus !== 'all' && st.key !== filterStatus) return false;
+      if (searchQ) {
+        const hay = `${d.Name} ${d.SeasonTag || ''} ${d.Scope} ${d.Notes || ''}`.toLowerCase();
+        if (!hay.includes(searchQ)) return false;
+      }
+      return true;
+    });
+
+    $('#discTbody').innerHTML = rows.map(d => {
+      const st = getDiscountStatusInfo(d);
+      const presetObj = SEASON_PRESETS.find(p => p.key === d.SeasonTag) || { icon: '🏷️' };
+      return `
+        <tr>
+          <td>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span style="font-size:20px;">${presetObj.icon}</span>
+              <div>
+                <b style="font-size:13.5px;">${esc(d.Name)}</b>
+                ${d.SeasonTag ? `<div class="muted small">${esc(d.SeasonTag)}</div>` : ''}
+              </div>
+            </div>
+          </td>
+          <td>${formatTargets(d)}</td>
+          <td>
+            <b style="font-size:14px; color:var(--brand);">
+              ${d.DiscountType === 'Percent' ? `${Number(d.DiscountValue)}% OFF` : `LKR ${Number(d.DiscountValue).toFixed(2)} OFF`}
+            </b>
+          </td>
+          <td>${formatValidity(d)}</td>
+          <td><span class="pill ${st.pillClass}">${st.icon} ${st.label}</span></td>
+          <td>
+            <button type="button" class="disc-toggle-btn ${d.Active ? 'on' : 'off'}" data-toggle-id="${d.Id}" data-active="${d.Active ? '1' : '0'}">
+              ${d.Active ? 'ON' : 'OFF'}
+            </button>
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button type="button" class="btn btn-sm btn-outline btn-edit-disc" data-id="${d.Id}">✏️ Edit</button>
+            <button type="button" class="btn btn-sm btn-ghost btn-del-disc" data-id="${d.Id}" style="color:#ef4444;">🗑️</button>
+          </td>
+        </tr>
+      `;
+    }).join('') || `
+      <tr>
+        <td colspan="7" style="text-align:center; padding:36px;" class="muted">
+          No discounts found. Click <b>"+ New Discount"</b> or a seasonal preset above to create one!
+        </td>
+      </tr>
+    `;
+  };
+
+  renderRows();
+
+  $('#btnNewDiscount').onclick = () => showDiscountModal(null, null, () => vDiscounts());
+  document.querySelectorAll('.btn-season-quick').forEach(btn => {
+    btn.onclick = () => showDiscountModal(null, btn.dataset.preset, () => vDiscounts());
+  });
+
+  $('#discSearchBox').oninput = e => {
+    searchQ = e.target.value.trim().toLowerCase();
+    renderRows();
+  };
+
+  document.querySelectorAll('.disc-filter-btn').forEach(btn => {
+    btn.onclick = () => {
+      filterStatus = btn.dataset.f;
+      document.querySelectorAll('.disc-filter-btn').forEach(b => {
+        b.className = `btn btn-sm ${b.dataset.f === filterStatus ? 'btn-primary' : 'btn-ghost'} disc-filter-btn`;
+      });
+      renderRows();
+    };
+  });
+
+  $('#discTbody').onclick = async e => {
+    const tglBtn = e.target.closest('.disc-toggle-btn');
+    if (tglBtn) {
+      const id = +tglBtn.dataset.toggleId;
+      const newAct = tglBtn.dataset.active !== '1';
+      try {
+        await call('discounts:toggle', { id, active: newAct });
+        toast(newAct ? 'Discount turned ON!' : 'Discount turned OFF!');
+        vDiscounts();
+      } catch (err) {
+        toast(err.message, 1);
+      }
+      return;
+    }
+
+    const editBtn = e.target.closest('.btn-edit-disc');
+    if (editBtn) {
+      const d = discounts.find(x => x.Id === +editBtn.dataset.id);
+      if (d) showDiscountModal(d, null, () => vDiscounts());
+      return;
+    }
+
+    const delBtn = e.target.closest('.btn-del-disc');
+    if (delBtn) {
+      const d = discounts.find(x => x.Id === +delBtn.dataset.id);
+      if (!d) return;
+      if (!confirm(`Delete discount "${d.Name}"?`)) return;
+      try {
+        await call('discounts:delete', { id: d.Id });
+        toast('Discount deleted');
+        vDiscounts();
+      } catch (err) {
+        toast(err.message, 1);
+      }
+    }
+  };
+}
 
 /* ==========================================================================
    VIEW: CUSTOMER CREDIT & STORE ACCOUNTS (NAYA LEDGER)
