@@ -1057,18 +1057,95 @@ handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount,
 
 /* ---------- Shift Management & Cash Reconciliation Handlers ---------- */
 handle('shifts:current', ALL, async () => {
+  const isManagerOrAdmin = session.role === A || session.role === M;
   const row = (await pool.request()
     .input('c', sql.Int, session.id)
+    .input('mgr', sql.Int, isManagerOrAdmin ? 1 : 0)
     .query(`SELECT TOP 1 s.*, u.FullName CashierName 
             FROM Shifts s 
             JOIN Users u ON u.Id = s.CashierId 
-            WHERE s.CashierId = @c AND s.Status = 'Open' 
-            ORDER BY s.Id DESC`)).recordset[0];
+            WHERE (s.CashierId = @c OR @mgr = 1) AND s.Status = 'Open' 
+            ORDER BY (CASE WHEN s.CashierId = @c THEN 0 ELSE 1 END), s.Id DESC`)).recordset[0];
   if (!row) return null;
+
+  const sid = row.Id;
+  const openedAt = row.OpenedAt;
+
+  // 1. Petty cash entries (Float additions / top-ups & expenses)
   const petty = (await pool.request()
-    .input('sid', sql.Int, row.Id)
+    .input('sid', sql.Int, sid)
     .query('SELECT * FROM PettyCash WHERE ShiftId = @sid ORDER BY Id DESC')).recordset;
-  return { ...row, petty };
+
+  // 2. Sales during this shift
+  const salesAgg = (await pool.request()
+    .input('sid', sql.Int, sid)
+    .input('openedAt', openedAt)
+    .query(`
+      SELECT 
+        COUNT(Id) BillsCount,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Cash' THEN Total WHEN PaymentMethod='Split' THEN CashAmount ELSE 0 END), 0) CashSales,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Card' THEN Total WHEN PaymentMethod='Split' THEN CardAmount ELSE 0 END), 0) CardSales,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Credit' THEN Total ELSE 0 END), 0) CreditSales,
+        ISNULL(SUM(Total), 0) TotalSales
+      FROM Sales
+      WHERE (ShiftId = @sid OR (ShiftId IS NULL AND CashierId = ${row.CashierId} AND CreatedAt >= @openedAt))
+    `)).recordset[0] || {};
+
+  // 3. Customer credit payments collected in cash during shift
+  const debtCash = (await pool.request()
+    .input('openedAt', openedAt)
+    .query("SELECT ISNULL(SUM(Amount), 0) Total FROM CustomerPayments WHERE PaymentMethod = 'Cash' AND CreatedAt >= @openedAt"))
+    .recordset[0]?.Total || 0;
+
+  // 4. Sales returns refunded in cash during shift
+  const cashRefunds = (await pool.request()
+    .input('openedAt', openedAt)
+    .query("SELECT ISNULL(SUM(RefundTotal), 0) Total FROM SaleReturns WHERE RefundMethod = 'Cash' AND CreatedAt >= @openedAt"))
+    .recordset[0]?.Total || 0;
+
+  const pettyIn = petty.filter(p => p.Type === 'IN').reduce((acc, p) => acc + (+p.Amount || 0), 0);
+  const pettyOut = petty.filter(p => p.Type === 'OUT').reduce((acc, p) => acc + (+p.Amount || 0), 0);
+
+  const startFloat = +row.StartingFloat || 0;
+  const cashSales = Math.max(+row.CashSales || 0, +salesAgg.CashSales || 0);
+  const cardSales = Math.max(+row.CardSales || 0, +salesAgg.CardSales || 0);
+  const creditSales = Math.max(+row.CreditSales || 0, +salesAgg.CreditSales || 0);
+
+  // Expected Cash = Starting Float + Float Additions (Petty In) + Cash Sales + Customer Repayments (Cash) - Cash Refunds - Expenses (Petty Out)
+  const expectedCash = r2(startFloat + pettyIn + cashSales + debtCash - cashRefunds - pettyOut);
+
+  // Recent 10 cash transactions for this shift
+  const recentSales = (await pool.request()
+    .input('sid', sql.Int, sid)
+    .input('openedAt', openedAt)
+    .query(`
+      SELECT TOP 10 
+        InvoiceNo as Ref,
+        CONVERT(VARCHAR(19), CreatedAt, 120) CreatedAt,
+        PaymentMethod,
+        Total,
+        CASE WHEN PaymentMethod='Cash' THEN Total WHEN PaymentMethod='Split' THEN CashAmount ELSE 0 END as CashAmount
+      FROM Sales
+      WHERE (ShiftId = @sid OR (ShiftId IS NULL AND CashierId = ${row.CashierId} AND CreatedAt >= @openedAt))
+      ORDER BY Id DESC
+    `)).recordset;
+
+  return {
+    ...row,
+    StartingFloat: startFloat,
+    CashSales: cashSales,
+    CardSales: cardSales,
+    CreditSales: creditSales,
+    PettyIn: pettyIn,
+    PettyOut: pettyOut,
+    CustomerDebtCash: debtCash,
+    CashRefunds: cashRefunds,
+    BillsCount: salesAgg.BillsCount || 0,
+    TotalSales: salesAgg.TotalSales || 0,
+    ExpectedCash: expectedCash,
+    petty,
+    recentSales
+  };
 });
 
 handle('shifts:open', ALL, async ({ startingFloat = 0, notes = '' }) => {
@@ -1087,11 +1164,29 @@ handle('shifts:open', ALL, async ({ startingFloat = 0, notes = '' }) => {
   return r;
 });
 
+handle('shifts:updateFloat', ALL, async ({ shiftId, startingFloat, reason = '' }) => {
+  const newFloat = Math.max(0, +startingFloat || 0);
+  const shift = (await pool.request().input('sid', sql.Int, shiftId)
+    .query("SELECT * FROM Shifts WHERE Id=@sid AND Status='Open'")).recordset[0];
+  if (!shift) throw new Error('Active open shift not found');
+  
+  const oldFloat = +shift.StartingFloat || 0;
+  const note = `Float adjusted from LKR ${oldFloat.toFixed(2)} to LKR ${newFloat.toFixed(2)}${reason ? ' (' + reason.trim() + ')' : ''} by ${session.fullName || session.username}`;
+
+  await pool.request()
+    .input('sid', sql.Int, shiftId)
+    .input('f', sql.Decimal(12, 2), newFloat)
+    .input('n', sql.NVarChar, (shift.Notes ? shift.Notes + ' | ' : '') + note)
+    .query('UPDATE Shifts SET StartingFloat = @f, Notes = @n WHERE Id = @sid');
+
+  return { success: true, startingFloat: newFloat };
+});
+
 handle('shifts:pettyCash', ALL, async ({ shiftId, type, amount, reason }) => {
   const amt = Math.max(0.01, +amount || 0);
   const cleanType = (type || 'OUT').toUpperCase();
   if (!['IN', 'OUT'].includes(cleanType)) throw new Error('Invalid petty cash type');
-  if (!reason?.trim()) throw new Error('Reason is required for petty cash transaction');
+  if (!reason?.trim()) throw new Error('Reason is required for cash drawer transaction');
   
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -1119,22 +1214,72 @@ handle('shifts:pettyCash', ALL, async ({ shiftId, type, amount, reason }) => {
   }
 });
 
-handle('shifts:close', ALL, async ({ shiftId, actualCash, notes }) => {
+handle('shifts:close', ALL, async ({ shiftId, actualCash, notes, denominations }) => {
   const shift = (await pool.request().input('sid', sql.Int, shiftId)
     .query("SELECT * FROM Shifts WHERE Id=@sid AND Status='Open'")).recordset[0];
-  if (!shift) throw new Error('Open shift not found');
+  if (!shift) throw new Error('Active open shift not found');
+
   const act = Math.max(0, +actualCash || 0);
-  const expected = r2(shift.StartingFloat + shift.CashSales + shift.PettyIn - shift.PettyOut);
+  
+  const petty = (await pool.request().input('sid', sql.Int, shiftId)
+    .query('SELECT * FROM PettyCash WHERE ShiftId = @sid')).recordset;
+  const pettyIn = petty.filter(p => p.Type === 'IN').reduce((a, b) => a + (+b.Amount || 0), 0);
+  const pettyOut = petty.filter(p => p.Type === 'OUT').reduce((a, b) => a + (+b.Amount || 0), 0);
+
+  const salesAgg = (await pool.request()
+    .input('sid', sql.Int, shiftId)
+    .input('openedAt', shift.OpenedAt)
+    .query(`
+      SELECT 
+        COUNT(Id) BillsCount,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Cash' THEN Total WHEN PaymentMethod='Split' THEN CashAmount ELSE 0 END), 0) CashSales,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Card' THEN Total WHEN PaymentMethod='Split' THEN CardAmount ELSE 0 END), 0) CardSales,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Credit' THEN Total ELSE 0 END), 0) CreditSales
+      FROM Sales
+      WHERE (ShiftId = @sid OR (ShiftId IS NULL AND CashierId = ${shift.CashierId} AND CreatedAt >= @openedAt))
+    `)).recordset[0] || {};
+
+  const debtCash = (await pool.request()
+    .input('openedAt', shift.OpenedAt)
+    .query("SELECT ISNULL(SUM(Amount), 0) Total FROM CustomerPayments WHERE PaymentMethod = 'Cash' AND CreatedAt >= @openedAt"))
+    .recordset[0]?.Total || 0;
+
+  const cashRefunds = (await pool.request()
+    .input('openedAt', shift.OpenedAt)
+    .query("SELECT ISNULL(SUM(RefundTotal), 0) Total FROM SaleReturns WHERE RefundMethod = 'Cash' AND CreatedAt >= @openedAt"))
+    .recordset[0]?.Total || 0;
+
+  const startFloat = +shift.StartingFloat || 0;
+  const cashSales = Math.max(+shift.CashSales || 0, +salesAgg.CashSales || 0);
+  const cardSales = Math.max(+shift.CardSales || 0, +salesAgg.CardSales || 0);
+  const creditSales = Math.max(+shift.CreditSales || 0, +salesAgg.CreditSales || 0);
+
+  const expected = r2(startFloat + pettyIn + cashSales + debtCash - cashRefunds - pettyOut);
   const diff = r2(act - expected);
+
+  let combinedNotes = notes?.trim() || '';
+  if (denominations) {
+    combinedNotes += (combinedNotes ? ' | ' : '') + `Count: ${denominations}`;
+  }
 
   await pool.request()
     .input('sid', sql.Int, shiftId)
     .input('act', sql.Decimal(12, 2), act)
     .input('exp', sql.Decimal(12, 2), expected)
     .input('diff', sql.Decimal(12, 2), diff)
-    .input('not', sql.NVarChar, notes?.trim() || null)
+    .input('cs', sql.Decimal(12, 2), cashSales)
+    .input('cd', sql.Decimal(12, 2), cardSales)
+    .input('cr', sql.Decimal(12, 2), creditSales)
+    .input('pin', sql.Decimal(12, 2), pettyIn)
+    .input('pout', sql.Decimal(12, 2), pettyOut)
+    .input('not', sql.NVarChar, combinedNotes || null)
     .query(`UPDATE Shifts 
             SET ClosedAt = SYSDATETIME(), 
+                CashSales = @cs,
+                CardSales = @cd,
+                CreditSales = @cr,
+                PettyIn = @pin,
+                PettyOut = @pout,
                 ActualCash = @act, 
                 ExpectedCash = @exp, 
                 Difference = @diff, 
@@ -1146,23 +1291,57 @@ handle('shifts:close', ALL, async ({ shiftId, actualCash, notes }) => {
     .query('SELECT s.*, u.FullName CashierName FROM Shifts s JOIN Users u ON u.Id=s.CashierId WHERE s.Id=@sid')).recordset[0];
   const st = await getSettings();
   return {
-    shift: closedShift,
+    shift: {
+      ...closedShift,
+      CustomerDebtCash: debtCash,
+      CashRefunds: cashRefunds,
+      BillsCount: salesAgg.BillsCount || 0
+    },
     shopSettings: {
       shopName: st.shopName || 'Kade POS',
       shopAddress: st.shopAddress || '',
       shopPhone: st.shopPhone || '',
-      receiptPaperWidth: st.receiptPaperWidth || '80mm'
+      receiptPaperWidth: st.receiptPaperWidth || '80mm',
+      receiptHeader: st.receiptHeader || '',
+      receiptFooter: st.receiptFooter || ''
     }
   };
 });
 
-handle('shifts:history', MA, async () => {
-  return (await pool.request().query(`
+handle('shifts:history', ALL, async () => {
+  const isManagerOrAdmin = session.role === A || session.role === M;
+  const rq = pool.request();
+  let sqlQ = `
     SELECT s.*, u.FullName CashierName 
     FROM Shifts s 
     JOIN Users u ON u.Id = s.CashierId 
-    ORDER BY s.Id DESC
-  `)).recordset;
+  `;
+  if (!isManagerOrAdmin) {
+    rq.input('uid', sql.Int, session.id);
+    sqlQ += ' WHERE s.CashierId = @uid ';
+  }
+  sqlQ += ' ORDER BY s.Id DESC ';
+  return (await rq.query(sqlQ)).recordset;
+});
+
+handle('shifts:getDetails', ALL, async ({ shiftId }) => {
+  const shift = (await pool.request().input('sid', sql.Int, shiftId)
+    .query('SELECT s.*, u.FullName CashierName FROM Shifts s JOIN Users u ON u.Id=s.CashierId WHERE s.Id=@sid')).recordset[0];
+  if (!shift) throw new Error('Shift record not found');
+  const petty = (await pool.request().input('sid', sql.Int, shiftId)
+    .query('SELECT * FROM PettyCash WHERE ShiftId = @sid ORDER BY Id ASC')).recordset;
+  const st = await getSettings();
+  return {
+    shift: { ...shift, petty },
+    shopSettings: {
+      shopName: st.shopName || 'Kade POS',
+      shopAddress: st.shopAddress || '',
+      shopPhone: st.shopPhone || '',
+      receiptPaperWidth: st.receiptPaperWidth || '80mm',
+      receiptHeader: st.receiptHeader || '',
+      receiptFooter: st.receiptFooter || ''
+    }
+  };
 });
 
 /* ---------- Invoice Returns, Refunds & Bill Lookup Handlers ---------- */

@@ -4081,6 +4081,155 @@ tfoot td {
   position: relative;
 }
 
+/* ==========================================================================
+   CASH DRAWER & BALANCING (DAY OPEN/CLOSE & DENOMINATION TALLY)
+   ========================================================================== */
+.shift-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.shift-stat-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: var(--shadow-card);
+  position: relative;
+  overflow: hidden;
+}
+
+.shift-stat-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+}
+
+.shift-stat-val {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--text-main);
+  letter-spacing: -0.3px;
+}
+
+.denom-counter-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: var(--shadow-card);
+  margin-bottom: 24px;
+}
+
+.denom-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 8px;
+}
+
+.denom-row {
+  background: var(--bg-input);
+  border-radius: 8px;
+}
+
+.denom-row td {
+  padding: 8px 14px;
+}
+
+.denom-row td:first-child {
+  border-top-left-radius: 8px;
+  border-bottom-left-radius: 8px;
+}
+
+.denom-row td:last-child {
+  border-top-right-radius: 8px;
+  border-bottom-right-radius: 8px;
+}
+
+.denom-badge {
+  font-family: monospace;
+  font-weight: 800;
+  font-size: 13.5px;
+  background: rgba(99, 102, 241, 0.1);
+  color: var(--brand);
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(99, 102, 241, 0.2);
+  display: inline-block;
+}
+
+.denom-input {
+  width: 90px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 15px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-card);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-main);
+}
+
+.denom-subtotal {
+  font-weight: 800;
+  font-size: 14px;
+  font-family: monospace;
+  color: var(--text-main);
+  text-align: right;
+}
+
+.tally-summary-box {
+  background: var(--bg-input);
+  border: 2px solid var(--border-card);
+  border-radius: 12px;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tally-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+}
+
+.tally-diff-banner {
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-weight: 800;
+  font-size: 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tally-diff-banner.balanced {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid #10b981;
+  color: #059669;
+}
+
+.tally-diff-banner.short {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid #ef4444;
+  color: #dc2626;
+}
+
+.tally-diff-banner.over {
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid #3b82f6;
+  color: #2563eb;
+}
+
 
 
 
