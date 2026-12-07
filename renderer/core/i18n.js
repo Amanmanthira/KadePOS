@@ -1,0 +1,340 @@
+const SHOP = 'MY SHOP';
+
+/* ---------- i18n Dictionary: [English, Sinhala] ---------- */
+const D = {
+  // Common & Auth
+  signInSub: ['Sign in to access your point of sale terminal', 'ඔබගේ විකුණුම් පර්යන්තයට පිවිසෙන්න'],
+  username: ['Username', 'පරිශීලක නාමය'],
+  password: ['Password', 'මුරපදය'],
+  signIn: ['Sign In', 'පිවිසෙන්න'],
+  logout: ['Log out', 'ඉවත් වන්න'],
+  suspended: ['TERMINAL SUSPENDED', 'පද්ධතිය අත්හිටුවා ඇත'],
+  suspendedMsg: ['Monthly software license is pending payment. Please transfer the subscription fee to the Super Admin bank account below.', 'මාසික දායකත්ව ගාස්තුව ගෙවීම ප්‍රමාද වී ඇත. කරුණාකර පහත සුපිරි පරිපාලකගේ බැංකු ගිණුමට මුදල් බැර කරන්න.'],
+  overrideNote: ['Super Admin manual unlock credentials:', 'සුපිරි පරිපාලක අගුළු හැරීම:'],
+  unlock: ['Verify & Unlock Terminal', 'පද්ධතිය අගුළු හරින්න'],
+  unlocked: ['Terminal unlocked successfully', 'පද්ධතිය අගුළු හරින ලදී'],
+
+  // Nav Menu
+  dashboard: ['Dashboard', 'උපකරණ පුවරුව'],
+  pos: ['POS Terminal', 'විකුණුම් (POS)'],
+  reloads: ['Mobile Reloads', 'ජංගම දුරකථන රීලෝඩ්'],
+  items: ['Inventory', 'භාණ්ඩ'],
+  grn: ['GRN Receiving', 'භාණ්ඩ ලැබීම් (GRN)'],
+  reports: ['Reports', 'වාර්තා'],
+  receipts: ['Receipt & Print', 'රිසිට්පත් සහ මුද්‍රණය'],
+  customers: ['Customer Accounts', 'පාරිභෝගික ණය ගිණුම්'],
+  users: ['Users', 'පරිශීලකයින්'],
+  help: ['Help & Guide', 'උපකාර සහ මාර්ගෝපදේශ'],
+  subs: ['Subscription', 'දායකත්වය'],
+
+  // Receipt & Print Settings
+  receiptSettings: ['Receipt Customization & Thermal Print', 'රිසිට්පත් සැකසුම් සහ මුද්‍රණය'],
+  livePreview: ['Live Thermal Preview', 'සජීවී රිසිට්පත් පෙරදසුන'],
+  printTest: ['Print Test Receipt', 'පරීක්ෂණ රිසිට්පත මුද්‍රණය'],
+  saveReceiptSettings: ['Save Receipt Settings', 'රිසිට්පත් සැකසුම් සුරකින්න'],
+  shopName: ['Store / Business Name', 'වෙළඳසැලේ නම'],
+  shopTagline: ['Tagline / Header Slogan', 'පාඨය / සටහන'],
+  shopAddress: ['Store Address', 'ලිපිනය'],
+  shopPhone: ['Phone / WhatsApp', 'දුරකථන අංක'],
+  shopTaxNo: ['Business Reg / Tax No', 'ව්‍යාපාර ලියාපදිංචි / බදු අංකය'],
+  receiptHeader: ['Receipt Top Header Note', 'රිසිට්පත් ඉහළ සටහන'],
+  receiptFooter: ['Receipt Bottom Footer Note', 'රිසිට්පත් පහළ සටහන'],
+  paperWidth: ['Paper Width (80mm / 58mm)', 'කඩදාසි පළල (80mm / 58mm)'],
+  autoPrintReceipt: ['Auto Print on Checkout', 'ගෙවීම අවසන් වූ විට ස්වයංක්‍රීයව මුද්‍රණය'],
+  printOn: ['Print: ON', 'මුද්‍රණය: සක්‍රියයි'],
+  printOff: ['Print: OFF', 'මුද්‍රණය: අක්‍රියයි'],
+  cashRequiredAlert: ['Please enter cash received amount (Numbers only, minimum total)!', 'කරුණාකර ලැබුණු මුදල ඇතුළත් කරන්න (අවම එකතුවට සමාන හෝ වැඩි විය යුතුය)!'],
+  selectProduct: ['Search product to add (All categories)…', 'එක් කිරීමට භාණ්ඩය සොයන්න (සියලු කාණ්ඩ)…'],
+  allCategories: ['All Categories', 'සියලු වර්ග'],
+  qty: ['Quantity', 'ප්‍රමාණය'],
+  f1Hint: ['Type to Search', 'සොයන්න ටයිප් කරන්න'],
+  arrowKeysHint: ['Arrow Keys Select', 'ඊතල යතුරු තෝරන්න'],
+  enterAddHint: ['Enter Add / Pay', 'Enter එකතු කරන්න / බිල් කරන්න'],
+  enterPayHint: ['Enter Payment', 'Enter ගෙවීම'],
+
+  // Dashboard & Charts
+  currentBalance: ['Current Balance (Today)', 'වත්මන් ශේෂය (අද)'],
+  latestIncome: ['Monthly Gross Sales', 'මාසික මුළු ආදායම'],
+  inventoryValuation: ['Inventory Valuation', 'තොගයේ මුළු වටිනාකම'],
+  dueCalendar: ['Billing Schedule', 'බිල්පත් දින දර්ශනය'],
+  revenueChartTitle: ['Revenue & Sales Overview (14-Day Live Trend)', 'දින 14ක සජීවී විකුණුම් විශ්ලේෂණය'],
+  salesLegend: ['Sales Revenue (LKR)', 'විකුණුම් ආදායම (රු.)'],
+  billsLegend: ['Bills Volume', 'බිල්පත් ගණන'],
+  myCardsTitle: ['Super Admin Bank Card', 'සුපිරි පරිපාලකගේ බැංකු කාඩ්පත'],
+  superAdminAcc: ['SUPER ADMIN BANK ACCOUNT', 'සුපිරි පරිපාලකගේ බැංකු ගිණුම'],
+  dueTag: ['DUE: 25th OF MONTH', 'නියමිත දිනය: සෑම මසකම 25'],
+  historyTitle: ['History', 'ඉතිහාසය'],
+  upcomingPayments: ['Upcoming Subscription Payment', 'ඉදිරි දායකත්ව ගෙවීම'],
+  softwareSubDue: ['POS Terminal Subscription · Due: 25th', 'මෘදුකාංග දායකත්වය · නියමිත දිනය: 25'],
+  categorySales: ['Sales by Category (Last 30 Days)', 'කාණ්ඩ අනුව විකුණුම් (දින 30)'],
+  paymentBreakdown: ['Payment Method Breakdown (Cash vs Card)', 'මුදල් සහ කාඩ්පත් ගෙවීම් බෙදීම'],
+  staffLeaderboard: ['Cashier Sales Ranking', 'අයකැමි කාර්යසාධනය'],
+  inventoryAlerts: ['Low Stock & Beverage Restock', 'අඩු තොග සහ බීම වර්ග ලැබීම්'],
+  today: ['Today', 'අද'],
+  aov: ['Avg Order Value (AOV)', 'සාමාන්‍ය බිල්පත් අගය'],
+  totalUnits: ['Total Units in Stock', 'මුළු තොග ඒකක'],
+  discountsGiven: ['Discounts Given', 'ලබා දුන් වට්ටම්'],
+
+  // POS
+  searchPos: ['Search product or scan barcode… (Enter Checkout)', 'භාණ්ඩය සොයන්න හෝ බාර්කෝඩ් ස්කෑන් කරන්න… (Enter)'],
+  all: ['All', 'සියල්ල'],
+  stock: ['Stock', 'තොගය'],
+  currentBill: ['Current Bill', 'වත්මන් බිල'],
+  tapToAdd: ['Tap or scan an item to add to register.', 'එක් කිරීමට භාණ්ඩයක් ඔබන්න.'],
+  subtotal: ['Subtotal', 'අනු එකතුව'],
+  billDiscount: ['Bill Discount (LKR)', 'බිල්පත් වට්ටම (රු.)'],
+  total: ['Total Payable', 'ගෙවිය යුතු මුළු මුදල'],
+  paymentMethod: ['Payment Method', 'ගෙවීම් ක්‍රමය'],
+  cash: ['Cash', 'මුදල්'],
+  card: ['Card', 'කාඩ්පත්'],
+  cashReceived: ['Cash Received', 'ලැබුණු මුදල'],
+  balance: ['Balance / Change', 'ඉතිරිය'],
+  shortBy: ['Short by', 'අඩුව'],
+  cardReady: ['Ready for POS Card Swipe / Tap', 'කාඩ්පත් ගෙවීම් යන්ත්‍රය සූදානම්'],
+  checkout: ['Complete Sale', 'බිල් කරන්න'],
+  clearBill: ['Clear Bill', 'බිල හිස් කරන්න'],
+  notEnough: ['Insufficient stock available', 'තොගය ප්‍රමාණවත් නොවේ'],
+  cartEmpty: ['Cart is currently empty', 'බිල හිස් ය'],
+  thanks: ['Thank you! Come again.', 'ස්තූතියි! නැවත එන්න.'],
+  close: ['Close', 'වසන්න'],
+  print: ['🖨 Print Receipt', '🖨 මුද්‍රණය'],
+  cancel: ['Cancel', 'අවලංගු'],
+  save: ['Save Changes', 'සුරකින්න'],
+  saved: ['Successfully saved', 'සුරැකිණි'],
+  deleted: ['Deleted successfully', 'මකා දමන ලදී'],
+  exact: ['Exact', 'හරියටම'],
+
+  // Items
+  addItem: ['+ New Product', '+ නව භාණ්ඩයක්'],
+  editItem: ['Edit Product', 'භාණ්ඩය සංස්කරණය'],
+  newItem: ['Add Product', 'භාණ්ඩයක් එක් කරන්න'],
+  name: ['Product Name', 'භාණ්ඩයේ නම'],
+  category: ['Category', 'කාණ්ඩය'],
+  price: ['Price (LKR)', 'මිල (රු.)'],
+  priceLkr: ['Price (LKR)', 'මිල (රු.)'],
+  stockQty: ['Stock Quantity', 'තොග ප්‍රමාණය'],
+  barcode: ['Barcode / SKU', 'බාර්කෝඩ් / SKU'],
+  edit: ['Edit', 'සංස්කරණය'],
+  del: ['Delete', 'මකන්න'],
+  confirmDel: ['Are you sure you want to delete this product?', 'මෙම භාණ්ඩය මකා දැමීමට අවශ්‍යද?'],
+  searchItems: ['Search products by name, category or barcode…', 'නම, කාණ්ඩය හෝ බාර්කෝඩ් මගින් සොයන්න…'],
+
+  // GRN (Goods Received Note)
+  newGrn: ['+ Receive New GRN', '+ නව GRN එකක්'],
+  grnNo: ['GRN Number', 'GRN අංකය'],
+  supplier: ['Supplier / Vendor', 'සැපයුම්කරු'],
+  invoiceRef: ['Invoice / Ref No', 'ඉන්වොයිස් අංකය'],
+  unitCost: ['Unit Cost (LKR)', 'ඒකක පිරිවැය (රු.)'],
+  batchNo: ['Batch No (Beverages/Dairy)', 'කාණ්ඩ අංකය (Batch No)'],
+  expiryDate: ['Expiry Date', 'කල් ඉකුත්වන දිනය'],
+  updatePrice: ['Update Selling Price?', 'විකුණුම් මිල යාවත්කාලීන කරන්නද?'],
+  totalCost: ['Total Goods Value', 'මුළු පිරිවැය'],
+  receivedBy: ['Received By', 'ලැබූ පුද්ගලයා'],
+  createdAt: ['Date & Time', 'දිනය සහ වේලාව'],
+  itemsCount: ['Items Count', 'භාණ්ඩ ගණන'],
+  notes: ['Notes / Vehicle No', 'සටහන් / වාහන අංකය'],
+  addItemRow: ['+ Add Product Row', '+ තවත් භාණ්ඩයක් එක් කරන්න'],
+  saveGrn: ['Approve & Update Stock', 'තහවුරු කර තොග යාවත්කාලීන කරන්න'],
+  grnSaved: ['GRN received and stock updated successfully', 'GRN එක සටහන් කර තොග යාවත්කාලීන විය'],
+  viewGrn: ['View Details', 'විස්තර බලන්න'],
+
+  // Supplier Returns (Return to Vendor / Debit Notes)
+  supplierReturns: ['Supplier Returns', 'සැපයුම්කරු වෙත ආපසු යැවීම්'],
+  newSupplierReturn: ['+ New Supplier Return', '+ නව ආපසු යැවීමක්'],
+  returnNo: ['Return Note #', 'ආපසු යැවීමේ අංකය'],
+  grnRef: ['GRN Reference #', 'අදාළ GRN අංකය'],
+  returnReason: ['Return Reason', 'ආපසු යැවීමට හේතුව'],
+  returnedBy: ['Returned By', 'ආපසු යැවූ පුද්ගලයා'],
+  totalReturnAmount: ['Total Return Value', 'මුළු ආපසු වටිනාකම'],
+  supplierReturnVoucher: ['Supplier Return Voucher', 'සැපයුම්කරු වෙත ආපසු යැවීමේ වවුචරය'],
+
+  // Bank & Subscription
+  superAdminBankDetails: ['Super Admin Bank Details (Customer Subscription Transfer)', 'සුපිරි පරිපාලකගේ බැංකු විස්තර (දායකත්ව ගාස්තු ගෙවීමට)'],
+  bankName: ['Bank Name', 'බැංකුවේ නම'],
+  accName: ['Account Name', 'ගිණුමේ නම'],
+  accNumber: ['Account Number', 'ගිණුම් අංකය'],
+  bankBranch: ['Branch', 'ශාඛාව'],
+  bankNotes: ['Transfer Reference Notes', 'ගෙවීම් උපදෙස්'],
+  copy: ['Copy', 'පිටපත්'],
+  copied: ['Account Number copied to clipboard!', 'ගිණුම් අංකය පිටපත් කරන ලදී!'],
+  viewBankDetails: ['View Bank Details', 'බැංකු විස්තර බලන්න'],
+  feeCfg: ['⚙ Fee & Due Day', '⚙ ගාස්තුව සහ දිනය'],
+  bankCfg: ['💳 Super Admin Bank Account', '💳 සුපිරි පරිපාලකගේ බැංකු ගිණුම'],
+  recPay: ['+ Record Payment', '+ ගෙවීමක් සටහන් කරන්න'],
+  history: ['Payment History', 'ගෙවීම් ඉතිහාසය'],
+  monthlyFee: ['Monthly License Fee', 'මාසික ගාස්තුව'],
+  dueDay: ['Due Day', 'නියමිත දිනය'],
+  dayOfMonth: ['of each month', 'සෑම මසකම'],
+  nextDue: ['Next Due Date', 'ඊළඟ නියමිත දිනය'],
+  outstanding: ['Outstanding Period', 'ගෙවීමට ඇති මාසය'],
+  freeNote: ['Installation month ({m}) is free — billing begins the following month.', 'පළමු මාසය ({m}) නොමිලේ — ගෙවීම ඊළඟ මාසයෙන් ආරම්භ වේ.'],
+  cfgTitle: ['Subscription Settings', 'දායකත්ව සැකසුම්'],
+  feeLkr: ['Monthly Fee (LKR)', 'මාසික ගාස්තුව (රු.)'],
+  dueDayIn: ['Due Day of Month (1-28)', 'මාසයේ නියමිත දිනය (1-28)'],
+  recTitle: ['Record License Payment', 'ගෙවීම සටහන් කරන්න'],
+  period: ['Period (YYYY-MM)', 'කාලය (YYYY-MM)'],
+  amount: ['Amount (LKR)', 'මුදල (රු.)'],
+  method: ['Method', 'ක්‍රමය'],
+  note: ['Note', 'සටහන'],
+  paidAt: ['Paid At', 'ගෙවූ වේලාව'],
+  by: ['Recorded By', 'සටහන් කළේ'],
+  periodC: ['Period', 'කාලය'],
+  inDays: ['in {n} day(s)', 'දින {n} කින්'],
+  bannerDue: ['🔔 Monthly Subscription Payment: Due on the 25th ({date}). Settle fee ({fee}) to maintain terminal access.', '🔔 මාසික දායකත්ව ගාස්තුව ({fee}): සෑම මසකම 25 වන දිනට ({date}) ගෙවිය යුතුය.'],
+  stActive: ['Active & Compliant', 'සක්‍රියයි'],
+  stWarn: ['Payment Due Soon (25th of Month)', 'ගෙවීම ආසන්නයි (25 වන දිනට)'],
+  stLocked: ['SUSPENDED — Unpaid License', 'අත්හිටුවා ඇත — ගෙවා නැත'],
+
+  // Activation & Renewal Codes
+  activationCode: ['Monthly Activation / Renewal Code', 'මාසික සක්‍රිය / අලුත් කිරීමේ කේතය'],
+  enterCode: ['Enter Monthly Renewal Code', 'මාසික අලුත් කිරීමේ කේතය ඇතුළත් කරන්න'],
+  activateCode: ['Activate Code', 'කේතය සක්‍රිය කරන්න'],
+  codePlaceholder: ['e.g. KP-XXXX-XXXX-XXXX', 'උදා: KP-XXXX-XXXX-XXXX'],
+  subActive: ['Subscription Active & Unlocked', 'දායකත්වය සක්‍රියයි'],
+  subDueSoon: ['Subscription Payment Due Soon', 'දායකත්ව ගෙවීම ඉක්මනින් සම්පූර්ණ කරන්න'],
+  subLocked: ['Terminal Suspended — Payment Required', 'පර්යන්තය අත්හිටුවා ඇත — ගෙවීමක් අවශ්‍යයි'],
+  codeSuccess: ['Code activated successfully! Subscription extended for {p}.', 'කේතය සාර්ථකව සක්‍රිය විය! {p} සඳහා දායකත්වය දීර්ඝ කරන ලදී.'],
+  codeInvalid: ['Invalid or already used activation code. Please contact vendor.', 'වලංගු නොවන හෝ භාවිතා කළ කේතයකි. කරුණාකර විකුණුම්කරු අමතන්න.'],
+  vendorCodes: ['Master Activation Codes (50 Codes)', 'ප්‍රධාන සක්‍රිය කිරීමේ කේත (කේත 50)'],
+  copyCode: ['Copy Code', 'කේතය පිටපත්'],
+  allCodes: ['All Codes', 'සියලු කේත'],
+  availCodes: ['Available', 'භාවිතා නොකළ'],
+  usedCodes: ['Redeemed', 'භාවිතා කළ'],
+  installDate: ['Software Installation Date', 'මෘදුකාංගය ස්ථාපනය කළ දිනය'],
+  freeInstallMonth: ['Free Installation Month', 'නොමිලේ හිමිවන ස්ථාපන මාසය'],
+  freeMonthNote: ['The installation month is completely free. No codes or payments required. Subscription starts next month.', 'ස්ථාපනය කළ මාසය සම්පූර්ණයෙන්ම නොමිලේ. කේත හෝ ගෙවීම් අවශ්‍ය නොවේ. දායකත්වය ඊළඟ මස සිට ආරම්භ වේ.'],
+  licenseModel: ['Licensing Model', 'බලපත්‍ර ආකෘතිය'],
+  subMode: ['Monthly Subscription', 'මාසික දායකත්වය'],
+  lifetimeMode: ['One-Time Payment (Lifetime)', 'එක්වර ගෙවීම (ජීවිත කාලයම)'],
+  subModeTitle: ['Monthly Subscription Active', 'මාසික දායකත්ව ක්‍රමය සක්‍රියයි'],
+  lifetimeModeTitle: ['One-Time Payment Project (Lifetime Access)', 'එක්වර ගෙවූ ව්‍යාපෘතිය (ජීවිත කාලයම වලංගුයි)'],
+  lifetimeBadge: ['LIFETIME LICENSE', 'ජීවිත කාලීන බලපත්‍රය'],
+  lifetimeDesc: ['Client purchased full lifetime license. Monthly subscription warnings, Super Admin bank cards, and renewal codes are completely hidden from client dashboards.', 'සේවාදායකයා පූර්ණ බලපත්‍රය එක්වර ලබාගෙන ඇත. මාසික අනතුරු ඇඟවීම්, බැංකු කාඩ්පත් සහ කේත සේවාදායක පුවරුවෙන් ඉවත් කර ඇත.'],
+  subModeDesc: ['Monthly recurring subscription. Shows Super Admin bank card on client dashboards near the 25th and requires renewal codes.', 'මාසික දායකත්ව ක්‍රමය. 25 වන දිනට ආසන්නව සේවාදායක පුවරුවේ බැංකු කාඩ්පත පෙන්වන අතර අලුත් කිරීමේ කේත අවශ්‍ය වේ.'],
+
+  // Reports & Analytics
+  repSales: ['Sales & Revenue', 'විකුණුම් සහ ආදායම්'],
+  repGrn: ['GRN & Purchases', 'GRN සහ තොග ලැබීම්'],
+  repStock: ['Inventory & Stock', 'තොගය සහ වටිනාකම'],
+  daily: ['Daily Sales Breakdown', 'දෛනික විකුණුම්'],
+  itemwise: ['Item-wise Sales Breakdown', 'භාණ්ඩ අනුව විකුණුම්'],
+  categories: ['Category-wise Sales Report', 'කාණ්ඩ අනුව විකුණුම්'],
+  invoices: ['Detailed Invoices Register', 'බිල්පත් ලේඛනය'],
+  cashierwise: ['Cashier-wise Sales Summary', 'අයකැමි අනුව සාරාංශය'],
+  payments: ['Payment Methods Breakdown', 'ගෙවීම් ක්‍රම සාරාංශය'],
+  hourly: ['Hourly Peak Sales Trend', 'පැය අනුව විකුණුම් සාරාංශය'],
+  grnSummary: ['GRN Inward Receipts Summary', 'GRN ලැබීම් සාරාංශය'],
+  grnItems: ['GRN Item-wise Purchases', 'GRN භාණ්ඩ මිලදී ගැනීම්'],
+  suppliers: ['Supplier Purchases Breakdown', 'සැපයුම්කරුවන් අනුව මිලදී ගැනීම්'],
+  stockValuation: ['Current Stock & Valuation', 'වත්මන් තොගය සහ වටිනාකම'],
+  lowStock: ['Low Stock Reorder Alert', 'අඩු තොග අනතුරු ඇඟවීම්'],
+  expiring: ['Perishable Batches & Expiry Dates', 'කල් ඉකුත්වන කණ්ඩායම්'],
+  exportCsv: ['Export to CSV', 'CSV බාගන්න'],
+  printRep: ['Print Report', 'වාර්තාව මුද්‍රණය'],
+  filterResults: ['Search / Filter current report…', 'වත්මන් වාර්තාව තුළ සොයන්න…'],
+  from: ['From', 'සිට'],
+  to: ['To', 'දක්වා'],
+  run: ['Generate Report', 'වාර්තාව බලන්න'],
+  grand: ['Grand Total', 'මුළු එකතුව'],
+  date: ['Date', 'දිනය'],
+  bills: ['Bills', 'බිල් ගණන'],
+  item: ['Item', 'භාණ්ඩය'],
+  qtySold: ['Qty Sold', 'විකුණූ ප්‍රමාණය'],
+  cashier: ['Cashier', 'අයකැමි'],
+  noData: ['No records found', 'දත්ත නැත'],
+  newUser: ['+ New User', '+ නව පරිශීලකයෙක්'],
+  editUser: ['Edit User & Permissions', 'පරිශීලක සහ අවසර සංස්කරණය'],
+  addUser: ['New User & Permissions', 'නව පරිශීලකයා'],
+  fullName: ['Full Name', 'සම්පූර්ණ නම'],
+  role: ['Role', 'තනතුර'],
+  active: ['Active', 'සක්‍රිය'],
+  passBlank: ['(leave blank to keep unchanged)', '(නොවෙනස් නම් හිස්ව තබන්න)'],
+  changePassword: ['Change Password', 'මුරපදය වෙනස් කරන්න'],
+  newPassword: ['New Password', 'නව මුරපදය'],
+  confirmPassword: ['Confirm Password', 'මුරපදය තහවුරු කරන්න'],
+  currentPassword: ['Current Password', 'වත්මන් මුරපදය'],
+  permissions: ['Permissions', 'අවසර'],
+  passMinLength: ['Password must be at least 6 characters', 'මුරපදය අවම වශයෙන් අකුරු 6ක් විය යුතුය'],
+  passMismatch: ['Passwords do not match', 'මුරපද නොගැලපේ'],
+  passUpdated: ['Password updated successfully!', 'මුරපදය සාර්ථකව වෙනස් කරන ලදී!'],
+  backup: ['Database Backup', 'දත්ත උපස්ථය'],
+  backupTitle: ['Database Backup & Cloud Protection', 'දත්ත උපස්ථ සහ ක්ලවුඩ් ආරක්ෂාව'],
+  backupDesc: ['Hourly auto-snapshots with offsite Google Drive & cloud mirroring redundancy', 'පැයක ස්වයංක්‍රීය උපස්ථ සහ ගූගල් ඩ්‍රයිව් ක්ලවුඩ් ආරක්ෂාව'],
+  backupNow: ['Backup Now', 'දැන් උපස්ථ කරන්න'],
+  selectFolder: ['Change Folder', 'ෆෝල්ඩරය මාරු කරන්න'],
+  openFolder: ['Open Folder', 'ෆෝල්ඩරය විවෘත කරන්න'],
+  restoreBackup: ['Restore Database', 'දත්ත නැවත පිහිටුවන්න'],
+  cloudBackup: ['Cloud & Google Drive Backup', 'ගූගල් ඩ්‍රයිව් සහ ක්ලවුඩ් උපස්ථ'],
+  cloudProtected: ['Cloud Protected', 'ක්ලවුඩ් මගින් ආරක්ෂිතයි'],
+  cloudLocalOnly: ['Local Only (High Risk)', 'පරිගණකයේ පමණි (අවදානම්)'],
+  mirrorDriveTitle: ['Google Drive & Cloud Folder Mirroring', 'ගූගල් ඩ්‍රයිව් සහ පරිගණක ක්ලවුඩ් ෆෝල්ඩර පිටපත් කිරීම'],
+  cloudWebhookTitle: ['Direct Google Drive Webhook Upload', 'සෘජු ගූගල් ඩ්‍රයිව් වෙබ්හුක් මගින් අප්ලෝඩ් කිරීම'],
+  autoDetectDrive: ['Auto-Detect Google Drive', 'ගූගල් ඩ්‍රයිව් ස්වයංක්‍රීයව හඳුනාගන්න'],
+  testWebhook: ['Test Cloud Upload', 'ක්ලවුඩ් අප්ලෝඩ් පරීක්ෂා කරන්න'],
+  openCloudFolder: ['Open Cloud Folder', 'ක්ලවුඩ් ෆෝල්ඩරය විවෘත කරන්න'],
+  setupGuide: ['Setup Guide (Free 2 Mins)', 'සැකසීමේ උපදෙස් (විනාඩි 2කින්)'],
+  shifts: ['Cash Drawer & Balancing', 'මුදල් ලාච්චුව සහ ගිණුම් තුලනය'],
+  shiftsDesc: ['Morning float setup, mid-day drawer additions, and end-of-day tally & Z-Report', 'ආරම්භක මුදල, දහවල් මුදල් එක්කිරීම් සහ දවසේ අවසාන ගිණුම් තුලනය'],
+  openDrawer: ['Open Cash Drawer', 'මුදල් ලාච්චුව අරඹන්න'],
+  closeDrawer: ['End Day & Tally Drawer', 'දවස අවසන් කර ගිණුම් තුලනය'],
+  addCash: ['Add Cash / Top-Up Float', 'මුදල් එක් කරන්න (Top-Up)'],
+  payoutCash: ['Cash Payout / Expense', 'ලාච්චුවෙන් වියදම්'],
+  updateFloat: ['Edit Opening Float', 'ආරම්භක මුදල වෙනස් කරන්න'],
+  expectedCash: ['Expected Cash in Drawer', 'ලාච්චුවේ තිබිය යුතු මුදල'],
+  actualCash: ['Actual Counted Cash', 'සැබෑවටම ගණන් කළ මුදල'],
+  difference: ['Difference / Variance', 'වෙනස (අඩු/වැඩි)'],
+  balanced: ['Balanced', 'තුලිතයි'],
+  overage: ['Cash Overage', 'වැඩි මුදල්'],
+  shortage: ['Cash Shortage', 'අඩු මුදල්'],
+  discounts: ['Discounts & Promos', 'වට්ටම් සහ ප්‍රවර්ධන'],
+  discountsDesc: ['Seasonal campaigns (Christmas, Sinhala Awurudu), item & category discounts with optional schedules', 'උත්සව සමයේ වට්ටම් (නත්තල්, අවුරුදු), භාණ්ඩ සහ කාණ්ඩ වට්ටම් කළමනාකරණය'],
+  Yes: ['Active', 'ඔව්'],
+  No: ['Disabled', 'නැත'],
+  Cashier: ['Cashier', 'අයකැමි'],
+  'Store Manager': ['Store Manager', 'වෙළඳසැල් කළමනාකරු'],
+  'Super Admin': ['Super Admin', 'සුපිරි පරිපාලක'],
+  Cash: ['Cash', 'මුදල්'],
+  Card: ['Card', 'කාඩ්පත්'],
+  Bank: ['Bank Transfer', 'බැංකු හුවමාරු'],
+  Other: ['Other', 'වෙනත්']
+};
+
+let lang = 'en';
+try { lang = localStorage.getItem('lang') || 'en'; } catch {}
+const t = (k, o) => {
+  const v = D[k] ? D[k][lang === 'si' ? 1 : 0] : k;
+  return o ? v.replace(/\{(\w+)\}/g, (_, x) => o[x]) : v;
+};
+const fd = d => new Date(d).toLocaleString(lang === 'si' ? 'si-LK' : 'en-GB');
+
+/* ---------- Theme Switcher (Light / Dark) ---------- */
+
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach(e => {
+    e.textContent = t(e.dataset.i18n);
+  });
+  document.querySelectorAll('.langsw').forEach(s => {
+    s.innerHTML = `
+      <button data-lang="en" class="${lang === 'en' ? 'on' : ''}">English</button>
+      <button data-lang="si" class="${lang === 'si' ? 'on' : ''}">සිංහල</button>
+    `;
+  });
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-lang]');
+  if (!b) return;
+  lang = b.dataset.lang;
+  try { localStorage.setItem('lang', lang); } catch {}
+  applyStatic();
+  if (me && !$('#app').classList.contains('hide')) {
+    shell();
+    banner();
+    go(tab);
+  }
+});
+
+/* ---------- Boot, Auth, Lock & Subscription ---------- */
+const screen = id => ['login', 'lock', 'app'].forEach(s => $('#' + s).classList.toggle('hide', s !== id));
+
