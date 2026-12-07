@@ -1226,7 +1226,141 @@ handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount,
 });
 
 /* ---------- Shift Management & Cash Reconciliation Handlers ---------- */
+async function closeShiftAuto(shift) {
+  const shiftId = shift.Id;
+  const petty = (await pool.request().input('sid', sql.Int, shiftId)
+    .query('SELECT * FROM PettyCash WHERE ShiftId = @sid')).recordset;
+  const pettyIn = petty.filter(p => p.Type === 'IN').reduce((a, b) => a + (+b.Amount || 0), 0);
+  const pettyOut = petty.filter(p => p.Type === 'OUT').reduce((a, b) => a + (+b.Amount || 0), 0);
+
+  const salesAgg = (await pool.request()
+    .input('sid', sql.Int, shiftId)
+    .input('openedAt', shift.OpenedAt)
+    .query(`
+      SELECT 
+        ISNULL(SUM(CASE WHEN PaymentMethod='Cash' THEN Total WHEN PaymentMethod='Split' THEN CashAmount ELSE 0 END), 0) CashSales,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Card' THEN Total WHEN PaymentMethod='Split' THEN CardAmount ELSE 0 END), 0) CardSales,
+        ISNULL(SUM(CASE WHEN PaymentMethod='Credit' THEN Total ELSE 0 END), 0) CreditSales
+      FROM Sales
+      WHERE (ShiftId = @sid OR (ShiftId IS NULL AND CashierId = ${shift.CashierId} AND CreatedAt >= @openedAt))
+    `)).recordset[0] || {};
+
+  const debtCash = (await pool.request()
+    .input('openedAt', shift.OpenedAt)
+    .query("SELECT ISNULL(SUM(Amount), 0) Total FROM CustomerPayments WHERE PaymentMethod = 'Cash' AND CreatedAt >= @openedAt"))
+    .recordset[0]?.Total || 0;
+
+  const cashRefunds = (await pool.request()
+    .input('openedAt', shift.OpenedAt)
+    .query("SELECT ISNULL(SUM(RefundTotal), 0) Total FROM SaleReturns WHERE RefundMethod = 'Cash' AND CreatedAt >= @openedAt"))
+    .recordset[0]?.Total || 0;
+
+  const startFloat = +shift.StartingFloat || 0;
+  const cashSales = Math.max(+shift.CashSales || 0, +salesAgg.CashSales || 0);
+  const cardSales = Math.max(+shift.CardSales || 0, +salesAgg.CardSales || 0);
+  const creditSales = Math.max(+shift.CreditSales || 0, +salesAgg.CreditSales || 0);
+  const expected = r2(startFloat + pettyIn + cashSales + debtCash - cashRefunds - pettyOut);
+
+  const note = (shift.Notes ? shift.Notes + ' | ' : '') + 'Auto-balanced & renewed at 12:00 AM';
+
+  await pool.request()
+    .input('sid', sql.Int, shiftId)
+    .input('act', sql.Decimal(12, 2), expected)
+    .input('exp', sql.Decimal(12, 2), expected)
+    .input('cs', sql.Decimal(12, 2), cashSales)
+    .input('cd', sql.Decimal(12, 2), cardSales)
+    .input('cr', sql.Decimal(12, 2), creditSales)
+    .input('pin', sql.Decimal(12, 2), pettyIn)
+    .input('pout', sql.Decimal(12, 2), pettyOut)
+    .input('not', sql.NVarChar, note)
+    .query(`UPDATE Shifts 
+            SET ClosedAt = SYSDATETIME(),
+                CashSales = @cs, CardSales = @cd, CreditSales = @cr,
+                PettyIn = @pin, PettyOut = @pout,
+                ActualCash = @act, ExpectedCash = @exp, Difference = 0,
+                Notes = @not, Status = 'Closed'
+            WHERE Id = @sid`);
+  return expected;
+}
+
+async function runAutoMidnightRollover(targetUserId = null) {
+  if (!pool || !pool.connected) return false;
+  const s = await getSettings();
+  if (s.shiftMode !== 'auto_midnight') return false;
+
+  const defaultFloat = Math.max(0, +(s.shiftAutoDefaultFloat ?? 5000) || 0);
+  const carryForward = s.shiftAutoFloatType === 'carry_forward';
+
+  // Close any open shifts from previous calendar days
+  const staleShifts = (await pool.request().query(`
+    SELECT * FROM Shifts
+    WHERE Status = 'Open' AND CAST(OpenedAt AS DATE) < CAST(SYSDATETIME() AS DATE)
+  `)).recordset;
+
+  for (const sh of staleShifts) {
+    const closingExpected = await closeShiftAuto(sh);
+    const nextFloat = carryForward ? Math.max(0, closingExpected) : defaultFloat;
+    await pool.request()
+      .input('c', sql.Int, sh.CashierId)
+      .input('f', sql.Decimal(12, 2), nextFloat)
+      .input('n', sql.NVarChar, 'Auto-opened at 12:00 AM daily renewal')
+      .query("INSERT INTO Shifts(CashierId, StartingFloat, Notes, Status) VALUES(@c, @f, @n, 'Open')");
+  }
+
+  // If a user is active and no open shift exists at all, auto-open today's shift
+  if (targetUserId) {
+    const anyOpen = (await pool.request().query("SELECT TOP 1 Id FROM Shifts WHERE Status='Open'")).recordset[0];
+    if (!anyOpen) {
+      let nextFloat = defaultFloat;
+      if (carryForward) {
+        const lastClosed = (await pool.request().query("SELECT TOP 1 ExpectedCash FROM Shifts WHERE Status='Closed' ORDER BY Id DESC")).recordset[0];
+        if (lastClosed && lastClosed.ExpectedCash != null) nextFloat = Math.max(0, +lastClosed.ExpectedCash);
+      }
+      await pool.request()
+        .input('c', sql.Int, targetUserId)
+        .input('f', sql.Decimal(12, 2), nextFloat)
+        .input('n', sql.NVarChar, 'Auto-opened for today (12:00 AM Auto Mode)')
+        .query("INSERT INTO Shifts(CashierId, StartingFloat, Notes, Status) VALUES(@c, @f, @n, 'Open')");
+    }
+  }
+  return true;
+}
+
+let shiftMidnightTimer = null;
+function initShiftMidnightScheduler() {
+  clearInterval(shiftMidnightTimer);
+  setTimeout(() => { runAutoMidnightRollover().catch(() => {}); }, 5000);
+  shiftMidnightTimer = setInterval(() => {
+    runAutoMidnightRollover().catch(() => {});
+  }, 60 * 1000);
+}
+
+handle('shifts:getConfig', ALL, async () => {
+  const s = await getSettings();
+  return {
+    shiftMode: s.shiftMode === 'auto_midnight' ? 'auto_midnight' : 'manual',
+    autoFloatType: s.shiftAutoFloatType === 'carry_forward' ? 'carry_forward' : 'fixed',
+    autoDefaultFloat: Math.max(0, +(s.shiftAutoDefaultFloat ?? 5000) || 0)
+  };
+});
+
+handle('shifts:setConfig', MA, async ({ shiftMode = 'manual', autoFloatType = 'fixed', autoDefaultFloat = 5000 }) => {
+  const cleanMode = shiftMode === 'auto_midnight' ? 'auto_midnight' : 'manual';
+  const cleanFloatType = autoFloatType === 'carry_forward' ? 'carry_forward' : 'fixed';
+  const cleanFloat = Math.max(0, +autoDefaultFloat || 0);
+
+  await setSetting('shiftMode', cleanMode);
+  await setSetting('shiftAutoFloatType', cleanFloatType);
+  await setSetting('shiftAutoDefaultFloat', cleanFloat);
+
+  if (cleanMode === 'auto_midnight') {
+    await runAutoMidnightRollover(session.id).catch(() => {});
+  }
+  return { shiftMode: cleanMode, autoFloatType: cleanFloatType, autoDefaultFloat: cleanFloat };
+});
+
 handle('shifts:current', ALL, async () => {
+  await runAutoMidnightRollover(session.id).catch(() => {});
   const isManagerOrAdmin = session.role === A || session.role === M;
   const row = (await pool.request()
     .input('c', sql.Int, session.id)
@@ -3033,6 +3167,7 @@ app.whenReady().then(async () => {
     await initDb();
     createWindow();
     initBackupScheduler();
+    initShiftMidnightScheduler();
   }
   catch (e) { dialog.showErrorBox('Database error', `Cannot connect to SQL Server:\n${e.message}`); app.quit(); }
 });

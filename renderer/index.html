@@ -9,63 +9,112 @@
 <body>
 
   <!-- ==================== 1. LOGIN SCREEN ==================== -->
-  <section id="login" class="auth-wrap hide">
-    <div class="auth-top-controls">
-      <!-- Light / Dark Mode Toggle Switch -->
-      <div class="theme-switch-pill" id="loginThemeToggle" title="Toggle Light / Dark Mode">
-        <button type="button" class="theme-switch-btn active" data-mode="light">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
-        </button>
-        <button type="button" class="theme-switch-btn" data-mode="dark">
-          <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        </button>
-      </div>
-      <div class="langsw"></div>
-    </div>
-
-    <div class="auth-card">
-      <div class="auth-brand-badge">
-        <div class="brand-icon-box">
-          <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><path d="M6 12h12"/></svg>
+  <section id="login" class="login-split-wrap hide">
+    <!-- Left Panel: Crisp Terminal Brand & Live Clock -->
+    <aside class="login-left-panel">
+      <div class="login-left-top">
+        <div class="login-brand-row">
+          <div class="login-brand-mark">
+            <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><path d="M6 12h12"/></svg>
+          </div>
+          <div>
+            <div class="login-brand-name">KadePOS</div>
+            <div class="login-brand-sub">RETAIL &amp; HOSPITALITY TERMINAL</div>
+          </div>
         </div>
-        <div>
-          <span class="auth-version-tag">ENTERPRISE POS</span>
-          <h1 class="auth-title">KadePOS</h1>
+
+        <div class="login-clock-block">
+          <div id="loginLiveTime" class="login-live-time">--:--</div>
+          <div id="loginLiveDate" class="login-live-date">Loading date...</div>
         </div>
       </div>
 
-      <p class="auth-subtitle" data-i18n="signInSub">Sign in to your point of sale terminal</p>
-
-      <form id="loginForm" class="auth-form">
-        <label class="field-wrap">
-          <span class="field-label" data-i18n="username">Username</span>
-          <div class="input-icon-group">
-            <svg class="input-icon" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <input name="username" autocomplete="username" placeholder="e.g. admin" required autofocus>
+      <div class="login-left-middle">
+        <div class="login-status-list">
+          <div class="login-status-item">
+            <span class="login-dot online"></span>
+            <div>
+              <div class="login-st-title">Local Database Engine</div>
+              <div class="login-st-sub">SQL Server connected &amp; ready</div>
+            </div>
           </div>
-        </label>
-
-        <label class="field-wrap">
-          <span class="field-label" data-i18n="password">Password</span>
-          <div class="input-icon-group">
-            <svg class="input-icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <input id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
-            <button type="button" id="togglePass" class="input-eye-btn" title="Toggle visibility">
-              <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
+          <div class="login-status-item">
+            <span class="login-dot online"></span>
+            <div>
+              <div class="login-st-title">Offline-First Billing</div>
+              <div class="login-st-sub">Zero internet dependency at checkout</div>
+            </div>
           </div>
-        </label>
-
-        <button type="submit" class="btn btn-primary btn-block btn-lg" data-i18n="signIn">
-          Sign In
-        </button>
-      </form>
-
-      <div class="auth-footer-status">
-        <span class="status-indicator-dot"></span>
-        <span>LocalShop Database Connected · v1.2</span>
+          <div class="login-status-item">
+            <span class="login-dot info"></span>
+            <div>
+              <div class="login-st-title">Hourly Backup &amp; Cloud Sync</div>
+              <div class="login-st-sub">Automated daily snapshot protection</div>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
+
+      <div class="login-left-footer">
+        <span>KadePOS v2.0</span>
+        <span>·</span>
+        <span>Powered by Amectar</span>
+      </div>
+    </aside>
+
+    <!-- Right Panel: Clean Sign-In Form -->
+    <main class="login-right-panel">
+      <div class="auth-top-controls">
+        <div class="theme-switch-pill" id="loginThemeToggle" title="Toggle Light / Dark Mode">
+          <button type="button" class="theme-switch-btn active" data-mode="light">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          </button>
+          <button type="button" class="theme-switch-btn" data-mode="dark">
+            <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+        <div class="langsw"></div>
+      </div>
+
+      <div class="login-form-container">
+        <div class="login-form-header">
+          <h1 class="login-heading" data-i18n="signIn">Sign In</h1>
+          <p class="login-subheading" data-i18n="signInSub">Sign in to your point of sale terminal</p>
+        </div>
+
+        <form id="loginForm" class="login-form-fields">
+          <label class="field-wrap">
+            <span class="field-label" data-i18n="username">Username</span>
+            <div class="input-icon-group">
+              <svg class="input-icon" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <input name="username" autocomplete="username" placeholder="Enter username (e.g. admin)" required autofocus>
+            </div>
+          </label>
+
+          <label class="field-wrap">
+            <span class="field-label" data-i18n="password">Password</span>
+            <div class="input-icon-group">
+              <svg class="input-icon" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <input id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+              <button type="button" id="togglePass" class="input-eye-btn" title="Toggle visibility">
+                <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </label>
+
+          <button type="submit" class="btn btn-primary btn-block login-submit-btn">
+            <span data-i18n="signIn">Sign In</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </form>
+
+        <div class="login-help-note">
+          <span>Press <b>Enter ↵</b> to sign in</span>
+          <span>·</span>
+          <span>Need access? Contact your Store Manager</span>
+        </div>
+      </div>
+    </main>
   </section>
 
   <!-- ==================== 2. LOCK SCREEN ==================== -->

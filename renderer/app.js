@@ -683,6 +683,17 @@ $('#togglePass').onclick = () => {
   inp.type = inp.type === 'password' ? 'text' : 'password';
 };
 
+function updateLoginClock() {
+  const tEl = $('#loginLiveTime');
+  const dEl = $('#loginLiveDate');
+  if (!tEl || !dEl) return;
+  const now = new Date();
+  tEl.textContent = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+  dEl.textContent = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' });
+}
+updateLoginClock();
+setInterval(updateLoginClock, 15000);
+
 $('#lockForm').onsubmit = async e => {
   e.preventDefault();
   try {
@@ -3166,13 +3177,105 @@ async function showShiftModal() {
 /* ==========================================================================
    VIEW: CASH DRAWER & DAILY BALANCING (TAB: SHIFTS)
    ========================================================================== */
+async function showShiftConfigModal(cfg, onComplete) {
+  const m = modal(`
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:22px;">⚙️</span>
+        <div>
+          <h3 class="modal-title" style="margin:0;">Cash Drawer Renewal Mode</h3>
+          <small class="muted">Choose Manual control (for late-night shops open past 12 AM) or Automatic 12:00 AM renewal</small>
+        </div>
+      </div>
+      <button class="modal-close-x" data-x>✕</button>
+    </div>
+
+    <form id="shiftConfigForm" class="auth-form" style="gap:14px;">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <label style="display:flex; align-items:flex-start; gap:8px; background:var(--bg-input); border:1.5px solid ${cfg.shiftMode === 'manual' ? 'var(--brand)' : 'var(--border-card)'}; border-radius:10px; padding:12px; cursor:pointer;">
+          <input type="radio" name="shiftMode" value="manual" ${cfg.shiftMode === 'manual' ? 'checked' : ''} style="margin-top:3px; accent-color:var(--brand);">
+          <div>
+            <b style="font-size:13px;">🖐️ Manual Mode</b>
+            <small class="muted" style="display:block; font-size:11px; margin-top:3px; line-height:1.35;">
+              Best for shops open past midnight (e.g. till 1:00 AM). Drawer stays open until you manually close & tally it.
+            </small>
+          </div>
+        </label>
+
+        <label style="display:flex; align-items:flex-start; gap:8px; background:var(--bg-input); border:1.5px solid ${cfg.shiftMode === 'auto_midnight' ? 'var(--brand)' : 'var(--border-card)'}; border-radius:10px; padding:12px; cursor:pointer;">
+          <input type="radio" name="shiftMode" value="auto_midnight" ${cfg.shiftMode === 'auto_midnight' ? 'checked' : ''} style="margin-top:3px; accent-color:var(--brand);">
+          <div>
+            <b style="font-size:13px;">🕛 Auto-Renew at 12:00 AM</b>
+            <small class="muted" style="display:block; font-size:11px; margin-top:3px; line-height:1.35;">
+              Best for shops closing before midnight. Automatically balances the day & opens a fresh drawer at 12:00 AM.
+            </small>
+          </div>
+        </label>
+      </div>
+
+      <div id="autoFloatSettingsBox" style="display:${cfg.shiftMode === 'auto_midnight' ? 'flex' : 'none'}; flex-direction:column; gap:10px; background:rgba(99,102,241,0.06); border:1px solid rgba(99,102,241,0.25); border-radius:10px; padding:12px;">
+        <b style="font-size:12.5px; color:var(--brand);">🕛 12:00 AM Auto-Open Starting Float Rule</b>
+        <label class="field-wrap">
+          <span class="field-label">Starting Float Source</span>
+          <select id="cfgAutoFloatType">
+            <option value="fixed" ${cfg.autoFloatType === 'fixed' ? 'selected' : ''}>Fixed Daily Starting Float (Recommended)</option>
+            <option value="carry_forward" ${cfg.autoFloatType === 'carry_forward' ? 'selected' : ''}>Carry Forward Previous Day's Expected Cash</option>
+          </select>
+        </label>
+        <label class="field-wrap" id="cfgDefaultFloatWrap" style="display:${cfg.autoFloatType === 'fixed' ? 'flex' : 'none'};">
+          <span class="field-label">Default Daily Starting Float (LKR)</span>
+          <input id="cfgAutoDefaultFloat" type="number" min="0" step="100" value="${cfg.autoDefaultFloat ?? 5000}" style="font-weight:800;">
+        </label>
+      </div>
+
+      <div class="modal-actions" style="margin-top:6px;">
+        <button type="button" class="btn btn-ghost" data-x>Cancel</button>
+        <button type="submit" class="btn btn-primary" style="font-weight:800;">💾 Save Drawer Mode</button>
+      </div>
+    </form>
+  `);
+
+  m.querySelectorAll('[data-x]').forEach(el => el.onclick = m.close);
+  const autoBox = m.querySelector('#autoFloatSettingsBox');
+  const floatTypeSel = m.querySelector('#cfgAutoFloatType');
+  const defaultFloatWrap = m.querySelector('#cfgDefaultFloatWrap');
+
+  m.querySelectorAll('input[name="shiftMode"]').forEach(r => {
+    r.onchange = () => {
+      autoBox.style.display = r.value === 'auto_midnight' && r.checked ? 'flex' : 'none';
+    };
+  });
+  if (floatTypeSel) {
+    floatTypeSel.onchange = () => {
+      defaultFloatWrap.style.display = floatTypeSel.value === 'fixed' ? 'flex' : 'none';
+    };
+  }
+
+  m.querySelector('#shiftConfigForm').onsubmit = async e => {
+    e.preventDefault();
+    const shiftMode = m.querySelector('input[name="shiftMode"]:checked')?.value || 'manual';
+    const autoFloatType = floatTypeSel?.value || 'fixed';
+    const autoDefaultFloat = parseFloat(m.querySelector('#cfgAutoDefaultFloat')?.value) || 0;
+    try {
+      await call('shifts:setConfig', { shiftMode, autoFloatType, autoDefaultFloat });
+      m.close();
+      toast(shiftMode === 'auto_midnight' ? 'Auto-Renew at 12:00 AM enabled!' : 'Manual Cash Drawer mode enabled!');
+      if (typeof onComplete === 'function') onComplete();
+    } catch (err) {
+      toast(err.message, 1);
+    }
+  };
+}
+
 async function vShifts() {
-  const [shift, history] = await Promise.all([
+  const [shift, history, shiftConfig] = await Promise.all([
     call('shifts:current').catch(() => null),
-    call('shifts:history').catch(() => [])
+    call('shifts:history').catch(() => []),
+    call('shifts:getConfig').catch(() => ({ shiftMode: 'manual', autoFloatType: 'fixed', autoDefaultFloat: 5000 }))
   ]);
 
   const expectedCash = shift ? +(shift.ExpectedCash || 0) : 0;
+  const isAuto = shiftConfig.shiftMode === 'auto_midnight';
 
   $('#view').innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
@@ -3183,7 +3286,15 @@ async function vShifts() {
         </h2>
         <span class="muted small">${t('shiftsDesc')}</span>
       </div>
-      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <span class="pill ${isAuto ? 'ok' : 'info'}" style="font-size:11.5px; padding:5px 10px;">
+          ${isAuto ? '🕛 Auto-Renew: 12:00 AM' : '🖐️ Manual Mode'}
+        </span>
+        ${me?.role === A || me?.role === M ? `
+          <button class="btn btn-sm btn-outline" id="vbtnShiftConfig" style="display:flex; align-items:center; gap:6px;">
+            <span>⚙️ Auto / Manual</span>
+          </button>
+        ` : ''}
         ${shift ? `
           <button class="btn btn-sm btn-ghost" id="vbtnEditFloat" style="display:flex; align-items:center; gap:6px;">
             <span>✏️ ${t('updateFloat')}</span>
@@ -3434,6 +3545,9 @@ async function vShifts() {
   `;
 
   // Event handlers in vShifts
+  const cfgBtn = $('#vbtnShiftConfig');
+  if (cfgBtn) cfgBtn.onclick = () => showShiftConfigModal(shiftConfig, () => vShifts());
+
   const openShiftBtn = $('#vbtnOpenShift');
   if (openShiftBtn) openShiftBtn.onclick = () => promptOpeningFloat(() => vShifts());
 
@@ -5551,7 +5665,7 @@ function receipt(r) {
     sendKotToPrinter(false);
   }
 
-  // Display receipt modal with live thermal layout
+  // Display receipt modal with live thermal layout (and KOT preview tab when KOT items exist)
   const m = modal(`
     <div style="display:flex; flex-direction:column; align-items:center;">
       <div style="display:flex; justify-content:space-between; align-items:center; width:100%; margin-bottom:12px;">
@@ -5562,7 +5676,14 @@ function receipt(r) {
         <button class="modal-close-x" id="rc">✕</button>
       </div>
 
-      <div style="width:100%; max-height:480px; overflow-y:auto; padding:4px;">
+      ${hasKot ? `
+        <div style="display:flex; gap:8px; width:100%; justify-content:center; margin-bottom:10px;" id="modalReceiptTabs">
+          <button type="button" class="btn btn-sm btn-primary" data-rtab="customer">🧾 Customer Bill</button>
+          <button type="button" class="btn btn-sm btn-outline" data-rtab="kot">🍳 Kitchen KOT (${kotLines.length})</button>
+        </div>
+      ` : ''}
+
+      <div id="modalReceiptPreviewWrap" style="width:100%; max-height:480px; overflow-y:auto; padding:4px;">
         ${renderStandardReceiptHtml(r, settings)}
       </div>
 
@@ -5573,6 +5694,22 @@ function receipt(r) {
       </div>
     </div>
   `, true);
+
+  const tabsEl = m.querySelector('#modalReceiptTabs');
+  const previewWrap = m.querySelector('#modalReceiptPreviewWrap');
+  if (tabsEl && previewWrap) {
+    tabsEl.onclick = e => {
+      const btn = e.target.closest('[data-rtab]');
+      if (!btn) return;
+      const mode = btn.dataset.rtab;
+      tabsEl.querySelectorAll('[data-rtab]').forEach(b => {
+        b.className = `btn btn-sm ${b.dataset.rtab === mode ? 'btn-primary' : 'btn-outline'}`;
+      });
+      previewWrap.innerHTML = mode === 'kot'
+        ? renderKotReceiptHtml(r, settings)
+        : renderStandardReceiptHtml(r, settings);
+    };
+  }
 
   const closeIt = () => {
     m.close();
@@ -6008,9 +6145,13 @@ async function vReceiptSettings() {
         </div>
       </div>
 
-      <!-- Right: Live Simulated Thermal Receipt Preview -->
-      <div style="display:flex; flex-direction:column; align-items:center; gap:12px;">
+      <!-- Right: Live Simulated Thermal Receipt & KOT Preview -->
+      <div style="display:flex; flex-direction:column; align-items:center; gap:10px;">
         <span class="small muted" style="font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">${t('livePreview')}</span>
+        <div style="display:flex; gap:8px;" id="settingsPreviewTabs">
+          <button type="button" class="btn btn-sm btn-primary" data-ptab="customer">🧾 Customer Bill</button>
+          <button type="button" class="btn btn-sm btn-outline" data-ptab="kot">🍳 Kitchen KOT</button>
+        </div>
         <div id="liveThermalPreviewWrap"></div>
       </div>
     </div>
@@ -6048,12 +6189,39 @@ async function vReceiptSettings() {
     paymentMethod: 'Cash'
   };
 
+  let previewMode = 'customer';
+  const sampleKotPreviewData = {
+    invoiceNo: 'INV-000042',
+    createdAt: new Date().toISOString(),
+    cashier: me?.fullName || 'Cashier User',
+    kotNote: 'Table 4 · Less Spicy',
+    lines: [
+      { name: 'Chicken Kottu', qty: 2, unit: 'pcs', isKot: true },
+      { name: 'Chicken Fried Rice', qty: 1, unit: 'pcs', isKot: true }
+    ]
+  };
+
   const updatePreview = () => {
     const cfg = getFormCfg();
-    $('#liveThermalPreviewWrap').innerHTML = renderStandardReceiptHtml(sampleReceiptData, cfg);
+    $('#liveThermalPreviewWrap').innerHTML = previewMode === 'kot'
+      ? renderKotReceiptHtml(sampleKotPreviewData, cfg)
+      : renderStandardReceiptHtml(sampleReceiptData, cfg);
   };
 
   updatePreview();
+
+  const pTabs = $('#settingsPreviewTabs');
+  if (pTabs) {
+    pTabs.onclick = e => {
+      const btn = e.target.closest('[data-ptab]');
+      if (!btn) return;
+      previewMode = btn.dataset.ptab;
+      pTabs.querySelectorAll('[data-ptab]').forEach(b => {
+        b.className = `btn btn-sm ${b.dataset.ptab === previewMode ? 'btn-primary' : 'btn-outline'}`;
+      });
+      updatePreview();
+    };
+  }
 
   $('#rShopName').oninput = updatePreview;
   $('#rShopTagline').oninput = updatePreview;
@@ -6064,6 +6232,7 @@ async function vReceiptSettings() {
   $('#rReceiptFooter').oninput = updatePreview;
   $('#rPaperWidth').onchange = updatePreview;
   $('#rAutoPrint').onchange = updatePreview;
+  if ($('#rKotPaperWidth')) $('#rKotPaperWidth').onchange = updatePreview;
 
   const presetButtons = $('#receiptPresetButtons');
   if (presetButtons) {
