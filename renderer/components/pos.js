@@ -848,6 +848,12 @@ async function vPos() {
           </div>
 
           <div class="cart-header-actions">
+            <!-- Touch Keypad Toggle -->
+            <button type="button" class="print-toggle-btn ${localStorage.getItem('kade_touch_pad') === '1' ? 'active' : ''}" id="posTouchPadToggle" title="Show/Hide On-Screen Touch Keypad">
+              <span>🔢</span>
+              <span>Pad</span>
+            </button>
+
             <!-- Print Receipt ON/OFF Toggle -->
             <button type="button" class="print-toggle-btn ${posAutoPrint ? 'active' : ''}" id="posPrintToggle" title="Toggle Auto Receipt Printing">
               <span>🖨️</span>
@@ -1047,6 +1053,32 @@ async function vPos() {
               <div id="ccOverLimitWarn" class="hide" style="color:#ef4444; font-weight:800; margin-top:4px; font-size:11px; background:rgba(239,68,68,0.1); padding:4px 6px; border-radius:4px;">
                 ⚠️ Sale total exceeds customer's credit limit!
               </div>
+            </div>
+          </div>
+
+          <!-- On-Screen Touch POS Keypad (Toggleable via 🔢 Pad) -->
+          <div id="posTouchPad" class="touch-keypad-wrap ${localStorage.getItem('kade_touch_pad') === '1' ? '' : 'hide'}">
+            <div class="touch-keypad-bar">
+              <span>Target: <b id="touchPadTargetLabel" style="color:var(--brand);">Cash Received</b></span>
+              <span>Touch POS Keypad</span>
+            </div>
+            <div class="touch-keypad-grid">
+              <button type="button" class="touch-key-btn" data-tkey="7">7</button>
+              <button type="button" class="touch-key-btn" data-tkey="8">8</button>
+              <button type="button" class="touch-key-btn" data-tkey="9">9</button>
+              <button type="button" class="touch-key-btn danger-key" data-tkey="BACK">⌫</button>
+              <button type="button" class="touch-key-btn" data-tkey="4">4</button>
+              <button type="button" class="touch-key-btn" data-tkey="5">5</button>
+              <button type="button" class="touch-key-btn" data-tkey="6">6</button>
+              <button type="button" class="touch-key-btn action-key" data-tkey="CLR">Clear</button>
+              <button type="button" class="touch-key-btn" data-tkey="1">1</button>
+              <button type="button" class="touch-key-btn" data-tkey="2">2</button>
+              <button type="button" class="touch-key-btn" data-tkey="3">3</button>
+              <button type="button" class="touch-key-btn action-key" data-tkey="EXACT">Exact</button>
+              <button type="button" class="touch-key-btn" data-tkey="0">0</button>
+              <button type="button" class="touch-key-btn" data-tkey="00">00</button>
+              <button type="button" class="touch-key-btn" data-tkey=".">.</button>
+              <button type="button" class="touch-key-btn enter-key" data-tkey="ENTER">✓ Pay</button>
             </div>
           </div>
 
@@ -1408,6 +1440,67 @@ async function vPos() {
   };
 
   $('#posPrintToggle').onclick = togglePrint;
+
+  // Touch POS Keypad Logic (works seamlessly alongside physical keyboard + mouse)
+  let touchTargetInput = $('#paid');
+  const setTouchTarget = (el, label) => {
+    if (!el) return;
+    touchTargetInput = el;
+    const lbl = $('#touchPadTargetLabel');
+    if (lbl) lbl.textContent = label || 'Amount';
+  };
+  ['#paid', '#posDiscount', '#splitCashAmt', '#splitCardAmt', '#splitCashPaid'].forEach(sel => {
+    const el = $(sel);
+    if (el) {
+      el.addEventListener('focus', () => {
+        const map = {
+          '#paid': 'Cash Received',
+          '#posDiscount': 'Bill Discount',
+          '#splitCashAmt': 'Split Cash',
+          '#splitCardAmt': 'Split Card',
+          '#splitCashPaid': 'Split Cash Received'
+        };
+        setTouchTarget(el, map[sel]);
+      });
+    }
+  });
+  $('#lines').addEventListener('focusin', e => {
+    const inp = e.target.closest('.qty-input-box, .cart-line-disc-input');
+    if (inp) {
+      setTouchTarget(inp, inp.dataset.f === 'disc' ? 'Line Discount %' : 'Item Quantity');
+    }
+  });
+  const padToggleBtn = $('#posTouchPadToggle');
+  const padWrap = $('#posTouchPad');
+  if (padToggleBtn && padWrap) {
+    padToggleBtn.onclick = () => {
+      const show = padWrap.classList.contains('hide');
+      padWrap.classList.toggle('hide', !show);
+      padToggleBtn.classList.toggle('active', show);
+      try { localStorage.setItem('kade_touch_pad', show ? '1' : '0'); } catch {}
+    };
+    padWrap.onclick = e => {
+      const keyBtn = e.target.closest('[data-tkey]');
+      if (!keyBtn) return;
+      const k = keyBtn.dataset.tkey;
+      if (k === 'ENTER') return checkout();
+      const target = touchTargetInput && document.body.contains(touchTargetInput) ? touchTargetInput : $('#paid');
+      if (!target) return;
+      if (k === 'EXACT') {
+        target.value = getTotal().toFixed(2);
+      } else if (k === 'CLR') {
+        target.value = '';
+      } else if (k === 'BACK') {
+        target.value = String(target.value || '').slice(0, -1);
+      } else {
+        if (k === '.' && String(target.value).includes('.')) return;
+        target.value = (target.value === '0' && k !== '.') ? k : (String(target.value || '') + k);
+      }
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+  }
+
   $('#posShiftBtn').onclick = () => showShiftModal();
   const drawerBanner = $('#posOpenDrawerBanner');
   if (drawerBanner) drawerBanner.onclick = () => promptOpeningFloat(() => vPos());
