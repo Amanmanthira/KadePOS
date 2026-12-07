@@ -659,6 +659,51 @@ async function showInvoiceActionModal(invoiceNo) {
   };
 }
 
+function promptManagerPinModal(reasonText) {
+  return new Promise(resolve => {
+    const m = modal(`
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:22px;">🔐</span>
+          <div>
+            <h3 class="modal-title" style="margin:0;">Manager PIN Approval Required</h3>
+            <small class="muted">${esc(reasonText)}</small>
+          </div>
+        </div>
+        <button class="modal-close-x" data-x>✕</button>
+      </div>
+      <form id="mgrPinForm" class="auth-form" style="gap:14px;">
+        <label class="field-wrap">
+          <span class="field-label">Enter Manager PIN / Password *</span>
+          <input id="mgrPinInput" type="password" inputmode="numeric" placeholder="••••" required autofocus style="font-size:20px; text-align:center; letter-spacing:4px; font-weight:800; height:46px;">
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-x>${t('cancel')}</button>
+          <button type="submit" class="btn btn-primary" style="font-weight:800;">🔓 Approve &amp; Continue</button>
+        </div>
+      </form>
+    `);
+    const cancel = () => { m.close(); resolve(null); };
+    m.querySelectorAll('[data-x]').forEach(el => el.onclick = cancel);
+    const inp = m.querySelector('#mgrPinInput');
+    setTimeout(() => { if (inp) inp.focus(); }, 40);
+    m.querySelector('#mgrPinForm').onsubmit = async e => {
+      e.preventDefault();
+      const pin = inp.value.trim();
+      if (!pin) return;
+      try {
+        await call('audit:verifyPin', { pin });
+        m.close();
+        resolve(pin);
+      } catch (err) {
+        toast(err.message, 1);
+        inp.value = '';
+        inp.focus();
+      }
+    };
+  });
+}
+
 function showReturnItemModal({ sale, items, shopSettings }) {
   const m = modal(`
     <div class="modal-header">
@@ -784,12 +829,22 @@ function showReturnItemModal({ sale, items, shopSettings }) {
     const refundMethod = m.querySelector('#refundMethodSelect').value;
     const reason = m.querySelector('#refundReasonSelect').value;
 
+    let managerPin = null;
+    if (me?.role === C) {
+      const sec = await call('audit:getSecurityConfig').catch(() => ({}));
+      if (sec.managerPinEnabled && sec.requirePinForRefund) {
+        managerPin = await promptManagerPinModal(`Approve refund for ${sale.InvoiceNo}`);
+        if (!managerPin) return;
+      }
+    }
+
     try {
       const res = await call('sales:refund', {
         saleId: sale.Id,
         items: returnItems,
         reason,
-        refundMethod
+        refundMethod,
+        managerPin
       });
       m.close();
       toast('Refund processed & stock restored!');
@@ -1761,6 +1816,19 @@ async function vPos() {
       finalPaid = 0;
     }
 
+    let managerPin = null;
+    if (me?.role === C) {
+      const sub = getSubtotal();
+      const billDiscPct = sub > 0 ? (disc / sub) * 100 : 0;
+      const sec = await call('audit:getSecurityConfig').catch(() => ({}));
+      const maxPct = sec.maxCashierDiscountPct ?? 10;
+      const hasHighLine = cart.some(l => (+l.disc || 0) > maxPct);
+      if (sec.managerPinEnabled && sec.requirePinForHighDisc && (billDiscPct > maxPct || hasHighLine)) {
+        managerPin = await promptManagerPinModal(`Discount exceeds ${maxPct}% cashier limit`);
+        if (!managerPin) return;
+      }
+    }
+
     try {
       const r = await call('sales:checkout', {
         lines: cart.map(l => ({
@@ -1784,7 +1852,8 @@ async function vPos() {
         cardAmount: cardAmt,
         customerId: selectedCustId ? +selectedCustId : null,
         shiftId: activeShift ? activeShift.Id : null,
-        kotNote: $('#posKotNote')?.value?.trim() || ''
+        kotNote: $('#posKotNote')?.value?.trim() || '',
+        managerPin
       });
       cart = [];
       receipt(r);
@@ -1878,7 +1947,19 @@ async function vPos() {
   };
 
   $('#pay').onclick = checkout;
-  $('#clr').onclick = () => { cart = []; drawCart(); };
+  $('#clr').onclick = () => {
+    if (cart.length > 0) {
+      const tot = getTotal();
+      call('audit:log', {
+        action: 'CART_CLEARED',
+        target: `${cart.length} item(s)`,
+        details: `Cleared active cart worth LKR ${tot.toFixed(2)}`,
+        severity: 'INFO'
+      }).catch(() => {});
+    }
+    cart = [];
+    drawCart();
+  };
 
   document.querySelectorAll('.quick-cash-btn[data-add]').forEach(btn => {
     btn.onclick = () => {

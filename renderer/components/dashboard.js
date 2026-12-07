@@ -346,6 +346,40 @@ async function vDashboard() {
         `}
       </div>
 
+      ${data.profitStats ? `
+        <!-- Manager / Super Admin Profit & Cost Analytics Strip -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px;">
+          <div class="fin-stat-card" style="border-left:4px solid #10b981; padding:14px 18px;">
+            <div class="stat-text-col">
+              <span class="stat-label-title">Today's Gross Profit</span>
+              <div class="stat-main-number green" style="font-size:20px;">${fmt(data.profitStats.todayGrossProfit)}</div>
+              <span class="stat-trend-sub">Margin: <b>${data.profitStats.todayMarginPct}%</b> (Sales − Cost)</span>
+            </div>
+          </div>
+          <div class="fin-stat-card" style="border-left:4px solid #3b82f6; padding:14px 18px;">
+            <div class="stat-text-col">
+              <span class="stat-label-title">Monthly Gross Profit</span>
+              <div class="stat-main-number" style="font-size:20px; color:#3b82f6;">${fmt(data.profitStats.monthGrossProfit)}</div>
+              <span class="stat-trend-sub">Before petty cash expenses</span>
+            </div>
+          </div>
+          <div class="fin-stat-card" style="border-left:4px solid #f59e0b; padding:14px 18px;">
+            <div class="stat-text-col">
+              <span class="stat-label-title">Monthly Petty Expenses</span>
+              <div class="stat-main-number" style="font-size:20px; color:#d97706;">- ${fmt(data.profitStats.monthExpenses)}</div>
+              <span class="stat-trend-sub">Cash drawer payouts this month</span>
+            </div>
+          </div>
+          <div class="fin-stat-card" style="border-left:4px solid #8b5cf6; padding:14px 18px;">
+            <div class="stat-text-col">
+              <span class="stat-label-title">Monthly Net Profit</span>
+              <div class="stat-main-number purple" style="font-size:20px;">${fmt(data.profitStats.monthNetProfit)}</div>
+              <span class="stat-trend-sub">Net Margin: <b>${data.profitStats.monthMarginPct}%</b></span>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
       <!-- Row 2: ${isSubActive ? '3 Columns (Wave Chart + Bank Card + History)' : '2 Columns (Wave Chart + History)'} -->
       <div class="dash-middle-row" style="${isSubActive ? '' : 'grid-template-columns: 1.8fr 1.2fr;'}">
         <!-- 1. Revenue Real-Data Dynamic Waves Chart -->

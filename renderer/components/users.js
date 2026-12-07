@@ -225,6 +225,84 @@ function userEditModal(u = {}) {
   };
 }
 
+async function showSecurityPinModal() {
+  const cfg = await call('audit:getSecurityConfig').catch(() => ({
+    managerPinEnabled: false,
+    hasPinSet: false,
+    maxCashierDiscountPct: 10,
+    requirePinForRefund: true,
+    requirePinForHighDisc: true
+  }));
+
+  const m = modal(`
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:22px;">🔐</span>
+        <div>
+          <h3 class="modal-title" style="margin:0;">Manager PIN &amp; Void/Discount Protection</h3>
+          <small class="muted">Require Manager PIN approval when Cashiers process refunds or high discounts</small>
+        </div>
+      </div>
+      <button class="modal-close-x" data-x>✕</button>
+    </div>
+
+    <form id="secPinForm" class="auth-form" style="gap:14px;">
+      <label style="display:flex; align-items:center; gap:10px; background:var(--bg-input); border:1px solid var(--border-card); border-radius:10px; padding:12px; cursor:pointer;">
+        <input type="checkbox" id="secPinEnabled" ${cfg.managerPinEnabled ? 'checked' : ''} style="width:18px; height:18px; accent-color:var(--brand);">
+        <div>
+          <b style="font-size:13.5px;">Enable Manager PIN Approval</b>
+          <small class="muted" style="display:block; font-size:11px;">Cashiers must enter the Manager PIN for restricted actions (Managers &amp; Super Admins bypass).</small>
+        </div>
+      </label>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <label class="field-wrap">
+          <span class="field-label">${cfg.hasPinSet ? 'Change Manager PIN (4+ digits)' : 'Set Manager PIN (4+ digits)'}</span>
+          <input id="secNewPin" type="password" inputmode="numeric" minlength="4" placeholder="${cfg.hasPinSet ? 'Leave blank to keep current' : 'e.g. 1234 (or Manager password)'}" autocomplete="new-password">
+        </label>
+        <label class="field-wrap">
+          <span class="field-label">Max Cashier Discount % (No PIN)</span>
+          <input id="secMaxDisc" type="number" min="0" max="100" step="1" value="${cfg.maxCashierDiscountPct ?? 10}">
+        </label>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:8px; background:var(--bg-input); border:1px solid var(--border-card); border-radius:10px; padding:12px;">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:700;">
+          <input type="checkbox" id="secReqRefund" ${cfg.requirePinForRefund ? 'checked' : ''} style="accent-color:var(--brand);">
+          <span>Require Manager PIN for Customer Refunds / Returns</span>
+        </label>
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:700;">
+          <input type="checkbox" id="secReqDisc" ${cfg.requirePinForHighDisc ? 'checked' : ''} style="accent-color:var(--brand);">
+          <span>Require Manager PIN when discount exceeds limit above</span>
+        </label>
+      </div>
+
+      <div class="modal-actions" style="margin-top:6px;">
+        <button type="button" class="btn btn-ghost" data-x>${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary" style="font-weight:800;">💾 Save Security Settings</button>
+      </div>
+    </form>
+  `);
+
+  m.querySelectorAll('[data-x]').forEach(el => el.onclick = m.close);
+  m.querySelector('#secPinForm').onsubmit = async e => {
+    e.preventDefault();
+    try {
+      await call('audit:saveSecurityConfig', {
+        managerPinEnabled: m.querySelector('#secPinEnabled').checked,
+        newPin: m.querySelector('#secNewPin').value.trim(),
+        maxCashierDiscountPct: parseFloat(m.querySelector('#secMaxDisc').value) || 0,
+        requirePinForRefund: m.querySelector('#secReqRefund').checked,
+        requirePinForHighDisc: m.querySelector('#secReqDisc').checked
+      });
+      m.close();
+      toast('Security & Manager PIN settings saved!');
+    } catch (err) {
+      toast(err.message, 1);
+    }
+  };
+}
+
 async function vUsers() {
   const us = await call('users:list');
   $('#view').innerHTML = `
@@ -236,10 +314,15 @@ async function vUsers() {
         </h2>
         <span class="muted small">Staff accounts, granular feature permissions & password control (Super Admin Only)</span>
       </div>
-      <button class="btn btn-primary" id="nu" style="display:flex; align-items:center; gap:6px;">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span>${t('newUser')}</span>
-      </button>
+      <div style="display:flex; gap:10px;">
+        <button class="btn btn-outline" id="btnSecurityPinCfg" style="display:flex; align-items:center; gap:6px;">
+          <span>🔐 Manager PIN &amp; Audit Rules</span>
+        </button>
+        <button class="btn btn-primary" id="nu" style="display:flex; align-items:center; gap:6px;">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>${t('newUser')}</span>
+        </button>
+      </div>
     </div>
 
     <div class="table-card" id="userTbl">
@@ -306,6 +389,8 @@ async function vUsers() {
   `;
 
   $('#nu').onclick = () => userEditModal();
+  const secBtn = $('#btnSecurityPinCfg');
+  if (secBtn) secBtn.onclick = () => showSecurityPinModal();
   $('#userTbl').onclick = e => {
     const editBtn = e.target.closest('.edit-user-btn');
     if (editBtn) {

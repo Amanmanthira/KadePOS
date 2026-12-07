@@ -71,7 +71,8 @@ async function initDb() {
     `IF OBJECT_ID('SupplierReturns','U') IS NULL CREATE TABLE SupplierReturns(Id INT IDENTITY PRIMARY KEY, ReturnNo NVARCHAR(50) NOT NULL UNIQUE, Supplier NVARCHAR(100) NOT NULL, GrnRef NVARCHAR(50) NULL, TotalAmount DECIMAL(12,2) NOT NULL DEFAULT 0, Reason NVARCHAR(250) NULL, ReturnedBy NVARCHAR(100) NOT NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
     `IF OBJECT_ID('SupplierReturnItems','U') IS NULL CREATE TABLE SupplierReturnItems(Id INT IDENTITY PRIMARY KEY, ReturnId INT NOT NULL REFERENCES SupplierReturns(Id) ON DELETE CASCADE, ItemId INT NOT NULL REFERENCES Items(Id), ItemName NVARCHAR(100) NOT NULL, Qty DECIMAL(12,3) NOT NULL, UnitCost DECIMAL(12,2) NOT NULL DEFAULT 0, LineTotal DECIMAL(12,2) NOT NULL DEFAULT 0, BatchNo NVARCHAR(50) NULL, Reason NVARCHAR(200) NULL, Unit NVARCHAR(20) NULL DEFAULT 'pcs')`,
     `IF OBJECT_ID('MobileReloads','U') IS NULL CREATE TABLE MobileReloads(Id INT IDENTITY PRIMARY KEY, ReloadNo NVARCHAR(30) NOT NULL UNIQUE, Provider NVARCHAR(30) NOT NULL, MobileNo NVARCHAR(20) NOT NULL, ReloadType NVARCHAR(30) NOT NULL DEFAULT 'Call Reload', PackageDetails NVARCHAR(100) NULL, Amount DECIMAL(12,2) NOT NULL, SaleId INT NULL REFERENCES Sales(Id), InvoiceNo NVARCHAR(30) NULL, CashierId INT NOT NULL REFERENCES Users(Id), CashierName NVARCHAR(100) NOT NULL, PaymentMethod NVARCHAR(20) NOT NULL DEFAULT 'Cash', ShiftId INT NULL, Status NVARCHAR(20) NOT NULL DEFAULT 'Completed', Notes NVARCHAR(200) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
-    `IF OBJECT_ID('Discounts','U') IS NULL CREATE TABLE Discounts(Id INT IDENTITY PRIMARY KEY, Name NVARCHAR(120) NOT NULL, SeasonTag NVARCHAR(50) NULL, Scope NVARCHAR(20) NOT NULL CHECK (Scope IN ('Item','Category','All')), TargetIds NVARCHAR(MAX) NULL, DiscountType NVARCHAR(15) NOT NULL DEFAULT 'Percent' CHECK (DiscountType IN ('Percent','Fixed')), DiscountValue DECIMAL(12,2) NOT NULL, ValidFrom DATETIME2 NULL, ValidTo DATETIME2 NULL, Active BIT NOT NULL DEFAULT 1, Notes NVARCHAR(250) NULL, CreatedBy NVARCHAR(100) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`
+    `IF OBJECT_ID('Discounts','U') IS NULL CREATE TABLE Discounts(Id INT IDENTITY PRIMARY KEY, Name NVARCHAR(120) NOT NULL, SeasonTag NVARCHAR(50) NULL, Scope NVARCHAR(20) NOT NULL CHECK (Scope IN ('Item','Category','All')), TargetIds NVARCHAR(MAX) NULL, DiscountType NVARCHAR(15) NOT NULL DEFAULT 'Percent' CHECK (DiscountType IN ('Percent','Fixed')), DiscountValue DECIMAL(12,2) NOT NULL, ValidFrom DATETIME2 NULL, ValidTo DATETIME2 NULL, Active BIT NOT NULL DEFAULT 1, Notes NVARCHAR(250) NULL, CreatedBy NVARCHAR(100) NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
+    `IF OBJECT_ID('AuditLogs','U') IS NULL CREATE TABLE AuditLogs(Id INT IDENTITY PRIMARY KEY, UserId INT NULL, UserName NVARCHAR(100) NOT NULL, UserRole NVARCHAR(30) NULL, Action NVARCHAR(60) NOT NULL, Target NVARCHAR(150) NULL, Details NVARCHAR(500) NULL, ApprovedBy NVARCHAR(100) NULL, Severity NVARCHAR(20) NOT NULL DEFAULT 'INFO', CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`
   ];
 
   for (const m of migrations) {
@@ -322,6 +323,10 @@ function hasAccess(ch, session, roles) {
     return userPerms.includes('receipts');
   }
   if (ch === 'printers:list' || ch === 'kot:print') return true;
+  if (ch.startsWith('audit:')) {
+    if (ch === 'audit:getSecurityConfig' || ch === 'audit:verifyPin' || ch === 'audit:log') return true;
+    return userPerms.includes('reports') || session.role === A || session.role === M;
+  }
   if (ch.startsWith('backup:')) {
     if (ch === 'backup:runNow' || ch === 'backup:getStatus' || ch === 'backup:openFolder' || ch === 'backup:openCloudFolder' || ch === 'backup:detectCloudPaths') return true;
     return userPerms.includes('backup') || session.role === A;
@@ -794,6 +799,96 @@ handle('users:changePassword', ADMIN, async ({ id, newPassword }) => {
   return true;
 });
 
+/* ---------- Security Audit Trail & Manager PIN Protection ---------- */
+async function logAudit({ action, target = null, details = null, approvedBy = null, severity = 'INFO' }) {
+  try {
+    if (!pool || !pool.connected) return;
+    await pool.request()
+      .input('uid', sql.Int, session?.id || null)
+      .input('uname', sql.NVarChar, session?.fullName || session?.username || 'System')
+      .input('urole', sql.NVarChar, session?.role || 'System')
+      .input('act', sql.NVarChar, String(action || 'EVENT').slice(0, 60))
+      .input('tgt', sql.NVarChar, target ? String(target).slice(0, 150) : null)
+      .input('det', sql.NVarChar, details ? String(details).slice(0, 500) : null)
+      .input('app', sql.NVarChar, approvedBy ? String(approvedBy).slice(0, 100) : null)
+      .input('sev', sql.NVarChar, ['INFO', 'WARN', 'CRITICAL'].includes(severity) ? severity : 'INFO')
+      .query('INSERT INTO AuditLogs(UserId, UserName, UserRole, Action, Target, Details, ApprovedBy, Severity) VALUES(@uid, @uname, @urole, @act, @tgt, @det, @app, @sev)');
+  } catch (e) {
+    console.warn('Audit log note:', e.message);
+  }
+}
+
+async function verifyManagerPinInternal(pin) {
+  const cleanPin = String(pin || '').trim();
+  if (!cleanPin) throw new Error('Manager PIN is required');
+  const s = await getSettings();
+  if (s.managerPinHash && bcrypt.compareSync(cleanPin, s.managerPinHash)) {
+    return 'Manager PIN';
+  }
+  // Fallback: check if PIN matches a Store Manager or Super Admin password
+  const mgrs = (await pool.request().query("SELECT FullName, PasswordHash FROM Users WHERE Active=1 AND Role IN ('Store Manager', 'Super Admin')")).recordset;
+  for (const m of mgrs) {
+    if (m.PasswordHash && bcrypt.compareSync(cleanPin, m.PasswordHash)) {
+      return m.FullName;
+    }
+  }
+  throw new Error('Invalid Manager PIN');
+}
+
+handle('audit:getSecurityConfig', ALL, async () => {
+  const s = await getSettings();
+  return {
+    managerPinEnabled: s.managerPinEnabled === '1',
+    hasPinSet: Boolean(s.managerPinHash),
+    maxCashierDiscountPct: Math.max(0, Math.min(100, +(s.maxCashierDiscountPct ?? 10) || 10)),
+    requirePinForRefund: s.requirePinForRefund !== '0',
+    requirePinForHighDisc: s.requirePinForHighDisc !== '0'
+  };
+});
+
+handle('audit:saveSecurityConfig', MA, async ({ managerPinEnabled, newPin, maxCashierDiscountPct = 10, requirePinForRefund = true, requirePinForHighDisc = true }) => {
+  await setSetting('managerPinEnabled', managerPinEnabled ? '1' : '0');
+  await setSetting('maxCashierDiscountPct', Math.max(0, Math.min(100, +maxCashierDiscountPct || 0)));
+  await setSetting('requirePinForRefund', requirePinForRefund ? '1' : '0');
+  await setSetting('requirePinForHighDisc', requirePinForHighDisc ? '1' : '0');
+  if (newPin && String(newPin).trim().length >= 4) {
+    await setSetting('managerPinHash', bcrypt.hashSync(String(newPin).trim(), 10));
+  }
+  await logAudit({
+    action: 'SECURITY_CONFIG_UPDATED',
+    target: 'Manager PIN & Discount Limits',
+    details: `PIN Protection: ${managerPinEnabled ? 'ON' : 'OFF'}, Max Cashier Disc: ${maxCashierDiscountPct}%`,
+    severity: 'WARN'
+  });
+  return { ok: true };
+});
+
+handle('audit:verifyPin', ALL, async ({ pin }) => {
+  const approvedBy = await verifyManagerPinInternal(pin);
+  return { ok: true, approvedBy };
+});
+
+handle('audit:log', ALL, async ({ action, target, details, severity = 'INFO' }) => {
+  await logAudit({ action, target, details, severity });
+  return { ok: true };
+});
+
+handle('audit:list', MA, async ({ from, to, severity } = {}) => {
+  const rq = rng({ from, to }, pool.request());
+  let q = `
+    SELECT Id, CONVERT(VARCHAR(19), CreatedAt, 120) CreatedAt, UserName, UserRole, Action,
+           ISNULL(Target, '—') Target, ISNULL(Details, '—') Details, ISNULL(ApprovedBy, '—') ApprovedBy, Severity
+    FROM AuditLogs
+    WHERE CreatedAt >= CAST(@f AS DATE) AND CreatedAt < DATEADD(day, 1, CAST(@t AS DATE))
+  `;
+  if (severity && severity !== 'ALL') {
+    rq.input('sev', sql.NVarChar, severity);
+    q += ' AND Severity = @sev';
+  }
+  q += ' ORDER BY Id DESC';
+  return (await rq.query(q)).recordset;
+});
+
 handle('items:list', ALL, async () => {
   const [itemsRows, batchRows] = await Promise.all([
     pool.request().query('SELECT * FROM Items WHERE Active=1 ORDER BY Category,Name'),
@@ -855,8 +950,10 @@ handle('items:save', MA, async ({ id, name, category, price, costPrice = 0, stoc
       .input('loose', sql.Bit, cleanLoose)
       .input('kot', sql.Bit, cleanKot);
 
-    let itemId = id ? +id : null;
+    let prevItem = null;
     if (itemId) {
+      prevItem = (await new sql.Request(tx).input('id', sql.Int, itemId)
+        .query('SELECT Name, Price, CostPrice, Stock FROM Items WHERE Id=@id')).recordset[0];
       await rq.input('id', sql.Int, itemId)
         .query('UPDATE Items SET Name=@n,Category=@c,Price=@p,CostPrice=@cp,Stock=@s,Barcode=@b,ImageUrl=@img,Unit=@u,IsLoose=@loose,IsKOT=@kot WHERE Id=@id');
     } else {
@@ -892,13 +989,35 @@ handle('items:save', MA, async ({ id, name, category, price, costPrice = 0, stoc
       .query('IF NOT EXISTS(SELECT 1 FROM Categories WHERE Name=@c) INSERT INTO Categories(Name,Active) VALUES(@c,1) ELSE UPDATE Categories SET Active=1 WHERE Name=@c');
 
     await tx.commit();
+
+    if (prevItem) {
+      const changes = [];
+      if (+prevItem.Price !== price) changes.push(`Price: ${prevItem.Price} -> ${price}`);
+      if (+prevItem.CostPrice !== costPrice) changes.push(`Cost: ${prevItem.CostPrice} -> ${costPrice}`);
+      if (+prevItem.Stock !== finalStock) changes.push(`Stock: ${prevItem.Stock} -> ${finalStock}`);
+      if (changes.length) {
+        await logAudit({
+          action: 'ITEM_PRICE_STOCK_EDIT',
+          target: name.trim(),
+          details: changes.join(' | '),
+          severity: 'WARN'
+        });
+      }
+    }
   } catch (err) {
     await tx.rollback().catch(() => {});
     throw err;
   }
 });
 handle('items:delete', MA, async ({ id }) => { // soft delete keeps sales history intact
+  const prev = (await pool.request().input('id', sql.Int, id).query('SELECT Name FROM Items WHERE Id=@id')).recordset[0];
   await pool.request().input('id', sql.Int, id).query('UPDATE Items SET Active=0 WHERE Id=@id');
+  await logAudit({
+    action: 'ITEM_DELETED',
+    target: prev ? prev.Name : `Item #${id}`,
+    details: `Soft-deleted item #${id} from active inventory`,
+    severity: 'CRITICAL'
+  });
 });
 
 /* ---------- Inventory Category Management Handlers ---------- */
@@ -1124,7 +1243,7 @@ handle('discounts:delete', MA, async ({ id }) => {
   return { success: true };
 });
 
-handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount, cashAmount = 0, cardAmount = 0, customerId = null, shiftId = null, kotNote = '' }) => {
+handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount, cashAmount = 0, cardAmount = 0, customerId = null, shiftId = null, kotNote = '', managerPin = null }) => {
   if (!Array.isArray(lines) || !lines.length) throw new Error('Cart is empty');
   const tx = new sql.Transaction(pool); await tx.begin();
   try {
@@ -1227,6 +1346,17 @@ handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount,
     const discAmount = r2(Math.max(0, Math.min(subtotal, +billDiscount || 0)));
     const total = r2(Math.max(0, subtotal - discAmount));
 
+    // Check high discount threshold & optional Manager PIN approval
+    const stSec = await getSettings();
+    const maxDiscPct = Math.max(0, Math.min(100, +(stSec.maxCashierDiscountPct ?? 10) || 10));
+    const billDiscPct = subtotal > 0 ? (discAmount / subtotal) * 100 : 0;
+    const hasHighLineDisc = out.some(x => (+x.disc || 0) > maxDiscPct);
+    const isHighDiscount = billDiscPct > maxDiscPct || hasHighLineDisc;
+    let highDiscApprovedBy = null;
+    if (isHighDiscount && session.role === C && stSec.managerPinEnabled === '1' && stSec.requirePinForHighDisc !== '0') {
+      highDiscApprovedBy = await verifyManagerPinInternal(managerPin);
+    }
+
     const method = (paymentMethod || 'Cash').trim();
     let finalPaid = +paid || 0;
     let finalBalance = 0;
@@ -1322,6 +1452,15 @@ handle('sales:checkout', ALL, async ({ lines, paid, paymentMethod, billDiscount,
       }
     }
     await tx.commit();
+    if (isHighDiscount) {
+      await logAudit({
+        action: 'HIGH_DISCOUNT',
+        target: invoiceNo,
+        details: `Bill Disc: LKR ${discAmount.toFixed(2)} (${billDiscPct.toFixed(1)}%), Total: LKR ${total.toFixed(2)}`,
+        approvedBy: highDiscApprovedBy || (session.role !== C ? session.fullName : null),
+        severity: 'WARN'
+      });
+    }
     const st = await getSettings();
     return {
       invoiceNo,
@@ -1823,8 +1962,13 @@ handle('sales:getByInvoice', ALL, async ({ invoiceNo }) => {
   };
 });
 
-handle('sales:refund', MA, async ({ saleId, items, reason, refundMethod = 'Cash' }) => {
+handle('sales:refund', ALL, async ({ saleId, items, reason, refundMethod = 'Cash', managerPin = null }) => {
   if (!Array.isArray(items) || !items.length) throw new Error('Select items to return');
+  const stSec = await getSettings();
+  let returnApprovedBy = null;
+  if (session.role === C && stSec.managerPinEnabled === '1' && stSec.requirePinForRefund !== '0') {
+    returnApprovedBy = await verifyManagerPinInternal(managerPin);
+  }
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
@@ -1893,6 +2037,13 @@ handle('sales:refund', MA, async ({ saleId, items, reason, refundMethod = 'Cash'
       .query("UPDATE Sales SET Status = 'Refunded' WHERE Id=@sid");
 
     await tx.commit();
+    await logAudit({
+      action: 'CUSTOMER_REFUND',
+      target: `${sale.InvoiceNo} (${retNo})`,
+      details: `Refunded LKR ${refundTotal.toFixed(2)} via ${refundMethod} · Reason: ${reason?.trim() || 'Customer Return'}`,
+      approvedBy: returnApprovedBy || (session.role !== C ? session.fullName : null),
+      severity: 'CRITICAL'
+    });
     return {
       success: true,
       returnNo: retNo,
@@ -2231,6 +2382,80 @@ handle('reports:reloadItems', ALL, async p => (await rng(p, pool.request()).quer
   ORDER BY mr.Id DESC
 `)).recordset);
 
+/* ---------- Profit & Cost Analytics + Audit Trail Reports ---------- */
+handle('reports:profitSummary', MA, async p => (await rng(p, pool.request()).query(`
+  WITH DailySales AS (
+    SELECT CAST(s.CreatedAt AS DATE) D,
+           COUNT(DISTINCT s.Id) Bills,
+           ISNULL(SUM(s.Total), 0) Revenue,
+           ISNULL(SUM(s.Discount), 0) Discounts
+    FROM Sales s
+    WHERE ${SRANGE}
+    GROUP BY CAST(s.CreatedAt AS DATE)
+  ),
+  DailyCogs AS (
+    SELECT CAST(s.CreatedAt AS DATE) D,
+           ISNULL(SUM(si.Qty * (CASE WHEN ISNULL(si.CostPrice, 0) > 0 THEN si.CostPrice ELSE ISNULL(i.CostPrice, 0) END)), 0) COGS
+    FROM SaleItems si
+    JOIN Sales s ON s.Id = si.SaleId
+    LEFT JOIN Items i ON i.Id = si.ItemId
+    WHERE ${SRANGE}
+    GROUP BY CAST(s.CreatedAt AS DATE)
+  ),
+  DailyExpenses AS (
+    SELECT CAST(pc.CreatedAt AS DATE) D,
+           ISNULL(SUM(pc.Amount), 0) Expenses
+    FROM PettyCash pc
+    WHERE pc.Type = 'OUT' AND pc.CreatedAt >= CAST(@f AS DATE) AND pc.CreatedAt < DATEADD(day, 1, CAST(@t AS DATE))
+    GROUP BY CAST(pc.CreatedAt AS DATE)
+  )
+  SELECT CONVERT(VARCHAR(10), ds.D, 120) [Date],
+         ds.Bills,
+         ds.Revenue,
+         ISNULL(dc.COGS, 0) COGS,
+         (ds.Revenue - ISNULL(dc.COGS, 0)) GrossProfit,
+         ISNULL(de.Expenses, 0) Expenses,
+         (ds.Revenue - ISNULL(dc.COGS, 0) - ISNULL(de.Expenses, 0)) NetProfit,
+         CASE WHEN ds.Revenue > 0 THEN ROUND(((ds.Revenue - ISNULL(dc.COGS, 0)) / ds.Revenue) * 100, 1) ELSE 0 END MarginPct
+  FROM DailySales ds
+  LEFT JOIN DailyCogs dc ON dc.D = ds.D
+  LEFT JOIN DailyExpenses de ON de.D = ds.D
+  ORDER BY ds.D DESC
+`)).recordset);
+
+handle('reports:topProfitable', MA, async p => (await rng(p, pool.request()).query(`
+  SELECT si.ItemName Item,
+         ISNULL(i.Category, 'General') Category,
+         SUM(si.Qty) QtySold,
+         ISNULL(SUM(si.LineTotal), 0) Revenue,
+         ISNULL(SUM(si.Qty * (CASE WHEN ISNULL(si.CostPrice, 0) > 0 THEN si.CostPrice ELSE ISNULL(i.CostPrice, 0) END)), 0) TotalCost,
+         (ISNULL(SUM(si.LineTotal), 0) - ISNULL(SUM(si.Qty * (CASE WHEN ISNULL(si.CostPrice, 0) > 0 THEN si.CostPrice ELSE ISNULL(i.CostPrice, 0) END)), 0)) GrossProfit,
+         CASE WHEN ISNULL(SUM(si.LineTotal), 0) > 0
+              THEN ROUND(((ISNULL(SUM(si.LineTotal), 0) - ISNULL(SUM(si.Qty * (CASE WHEN ISNULL(si.CostPrice, 0) > 0 THEN si.CostPrice ELSE ISNULL(i.CostPrice, 0) END)), 0)) / SUM(si.LineTotal)) * 100, 1)
+              ELSE 0 END MarginPct
+  FROM SaleItems si
+  JOIN Sales s ON s.Id = si.SaleId
+  LEFT JOIN Items i ON i.Id = si.ItemId
+  WHERE ${SRANGE}
+  GROUP BY si.ItemName, i.Category
+  ORDER BY GrossProfit DESC
+`)).recordset);
+
+handle('reports:auditLogs', MA, async p => (await rng(p, pool.request()).query(`
+  SELECT Id,
+         CONVERT(VARCHAR(19), CreatedAt, 120) [DateTime],
+         UserName,
+         ISNULL(UserRole, '—') UserRole,
+         Action,
+         ISNULL(Target, '—') Target,
+         ISNULL(Details, '—') Details,
+         ISNULL(ApprovedBy, '—') ApprovedBy,
+         Severity
+  FROM AuditLogs
+  WHERE CreatedAt >= CAST(@f AS DATE) AND CreatedAt < DATEADD(day, 1, CAST(@t AS DATE))
+  ORDER BY Id DESC
+`)).recordset);
+
 /* ---------- Dashboard & GRN ---------- */
 handle('dashboard:overview', ALL, async () => {
   const q = () => pool.request();
@@ -2332,6 +2557,44 @@ handle('dashboard:overview', ALL, async () => {
   const totalSalesMonth = +monthRow.total || 0;
   const aov = totalBillsMonth > 0 ? r2(totalSalesMonth / totalBillsMonth) : 0;
 
+  let profitStats = null;
+  if (session.role === A || session.role === M) {
+    const todayCogs = (await q().query(`
+      SELECT ISNULL(SUM(si.Qty * (CASE WHEN ISNULL(si.CostPrice, 0) > 0 THEN si.CostPrice ELSE ISNULL(i.CostPrice, 0) END)), 0) cogs
+      FROM SaleItems si
+      JOIN Sales s ON s.Id = si.SaleId
+      LEFT JOIN Items i ON i.Id = si.ItemId
+      WHERE s.CreatedAt >= CAST(CAST(GETDATE() AS DATE) AS DATETIME2)
+    `)).recordset[0]?.cogs || 0;
+
+    const monthCogs = (await q().query(`
+      SELECT ISNULL(SUM(si.Qty * (CASE WHEN ISNULL(si.CostPrice, 0) > 0 THEN si.CostPrice ELSE ISNULL(i.CostPrice, 0) END)), 0) cogs
+      FROM SaleItems si
+      JOIN Sales s ON s.Id = si.SaleId
+      LEFT JOIN Items i ON i.Id = si.ItemId
+      WHERE s.CreatedAt >= DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1)
+    `)).recordset[0]?.cogs || 0;
+
+    const monthExp = (await q().query(`
+      SELECT ISNULL(SUM(Amount), 0) exp
+      FROM PettyCash
+      WHERE Type = 'OUT' AND CreatedAt >= DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1)
+    `)).recordset[0]?.exp || 0;
+
+    const tSales = +todayRow.total || 0;
+    const tGp = r2(tSales - todayCogs);
+    const mGp = r2(totalSalesMonth - monthCogs);
+    const mNet = r2(mGp - monthExp);
+    profitStats = {
+      todayGrossProfit: tGp,
+      todayMarginPct: tSales > 0 ? Math.round((tGp / tSales) * 1000) / 10 : 0,
+      monthGrossProfit: mGp,
+      monthExpenses: r2(monthExp),
+      monthNetProfit: mNet,
+      monthMarginPct: totalSalesMonth > 0 ? Math.round((mNet / totalSalesMonth) * 1000) / 10 : 0
+    };
+  }
+
   return {
     todaySales: r2(+todayRow.total || 0),
     todayBills: +todayRow.bills || 0,
@@ -2340,6 +2603,7 @@ handle('dashboard:overview', ALL, async () => {
     monthBills: totalBillsMonth,
     monthDiscount: r2(+monthRow.discount || 0),
     aov,
+    profitStats,
     totalItems: +stockRow.totalItems || 0,
     lowStockCount: +stockRow.lowStockCount || 0,
     totalValuation: r2(+stockRow.totalValuation || 0),
@@ -2731,6 +2995,15 @@ handle('reloads:create', ALL, async ({ provider, mobileNo, reloadType = 'Call Re
               VALUES(@rno, @p, @m, @t, @pkg, @a, @sid, @inv, @cid, @cname, @pm, @shift, 'Completed', @notes)`)).recordset[0];
 
     await tx.commit();
+    if (isHighDiscount) {
+      await logAudit({
+        action: 'HIGH_DISCOUNT',
+        target: invoiceNo,
+        details: `Bill Disc: LKR ${discAmount.toFixed(2)} (${billDiscPct.toFixed(1)}%), Total: LKR ${total.toFixed(2)}`,
+        approvedBy: highDiscApprovedBy || (session.role !== C ? session.fullName : null),
+        severity: 'WARN'
+      });
+    }
     const st = await getSettings();
     return {
       success: true,
@@ -2890,6 +3163,7 @@ async function performHourlyBackup(isManual = false) {
       'SupplierReturnItems',
       'MobileReloads',
       'Discounts',
+      'AuditLogs',
       'Payments',
       'SubscriptionCodes'
     ];
@@ -3259,19 +3533,19 @@ handle('backup:restore', ADMIN, async ({ filePath }) => {
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
-    const clearOrder = ['MobileReloads', 'Discounts', 'SupplierReturnItems', 'SupplierReturns', 'SaleReturnItems', 'SaleReturns', 'SaleItems', 'Sales', 'CustomerPayments', 'Customers', 'PettyCash', 'Shifts', 'GRNItems', 'GRNs', 'ItemBatches', 'Items', 'Categories', 'Payments', 'SubscriptionCodes', 'Settings', 'Users'];
+    const clearOrder = ['MobileReloads', 'AuditLogs', 'Discounts', 'SupplierReturnItems', 'SupplierReturns', 'SaleReturnItems', 'SaleReturns', 'SaleItems', 'Sales', 'CustomerPayments', 'Customers', 'PettyCash', 'Shifts', 'GRNItems', 'GRNs', 'ItemBatches', 'Items', 'Categories', 'Payments', 'SubscriptionCodes', 'Settings', 'Users'];
     for (const t of clearOrder) {
       if (data.tables[t]) {
         await new sql.Request(tx).query(`DELETE FROM [${t}]`);
       }
     }
 
-    const restoreOrder = ['Users', 'Settings', 'Categories', 'Items', 'ItemBatches', 'Discounts', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments', 'SubscriptionCodes'];
+    const restoreOrder = ['Users', 'Settings', 'Categories', 'Items', 'ItemBatches', 'Discounts', 'AuditLogs', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments', 'SubscriptionCodes'];
     let count = 0;
     for (const t of restoreOrder) {
       const rows = data.tables[t] || [];
       if (!rows.length) continue;
-      const hasId = ['Users', 'Categories', 'Items', 'ItemBatches', 'Discounts', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments'].includes(t);
+      const hasId = ['Users', 'Categories', 'Items', 'ItemBatches', 'Discounts', 'AuditLogs', 'Shifts', 'PettyCash', 'Customers', 'CustomerPayments', 'Sales', 'SaleItems', 'MobileReloads', 'SaleReturns', 'SaleReturnItems', 'GRNs', 'GRNItems', 'SupplierReturns', 'SupplierReturnItems', 'Payments'].includes(t);
       if (hasId) await new sql.Request(tx).query(`SET IDENTITY_INSERT [${t}] ON`);
       for (const row of rows) {
         const cols = Object.keys(row);

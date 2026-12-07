@@ -291,6 +291,57 @@ const REPORT_CATALOG = {
       ['Invoice #', r => r.InvoiceNo && r.InvoiceNo !== '—' ? `<code>${esc(r.InvoiceNo)}</code>` : '<span class="muted">—</span>'],
       ['Payment Method', r => `<span class="pill info">${esc(r.PaymentMethod || 'Cash')}</span>`]
     ]
+  },
+
+  // --- 5. PROFIT & COST ANALYTICS + SECURITY AUDIT TRAIL ---
+  profitSummary: {
+    group: 'Profit & Security',
+    icon: '💰',
+    name: 'Daily Net Profit & Margin',
+    desc: 'Daily revenue minus Cost of Goods Sold (COGS) and Petty Cash expenses',
+    sumCol: 'NetProfit',
+    qtyCol: 'Bills',
+    cols: [
+      ['Date', r => `<b>${esc(r.Date)}</b>`],
+      ['Bills', r => r.Bills],
+      ['Revenue', r => fmt(r.Revenue)],
+      ['Cost (COGS)', r => fmt(r.COGS)],
+      ['Gross Profit', r => `<b style="color:#10b981;">${fmt(r.GrossProfit)}</b>`],
+      ['Expenses', r => r.Expenses > 0 ? `<span style="color:#ef4444;">- ${fmt(r.Expenses)}</span>` : '—'],
+      ['Net Profit', r => `<b style="color:var(--brand);">${fmt(r.NetProfit)}</b>`],
+      ['Margin %', r => `<span class="pill ${r.MarginPct >= 15 ? 'ok' : 'warn'}">${r.MarginPct}%</span>`]
+    ]
+  },
+  topProfitable: {
+    group: 'Profit & Security',
+    icon: '📈',
+    name: 'Top Profitable Items',
+    desc: 'Products ranked by actual gross profit earned (Revenue minus Cost Price)',
+    sumCol: 'GrossProfit',
+    qtyCol: 'QtySold',
+    cols: [
+      ['Product Name', r => `<b>${esc(r.Item)}</b>`],
+      ['Category', r => `<span class="pill info">${esc(r.Category)}</span>`],
+      ['Qty Sold', r => `<b>${r.QtySold}</b>`],
+      ['Revenue', r => fmt(r.Revenue)],
+      ['Total Cost', r => fmt(r.TotalCost)],
+      ['Gross Profit', r => `<b style="color:#10b981;">${fmt(r.GrossProfit)}</b>`],
+      ['Margin %', r => `<span class="pill ${r.MarginPct >= 15 ? 'ok' : 'warn'}">${r.MarginPct}%</span>`]
+    ]
+  },
+  auditLogs: {
+    group: 'Profit & Security',
+    icon: '🔐',
+    name: 'Cashier Audit Trail & Void/Refund Log',
+    desc: 'Security log of price/stock edits, high discounts, cleared carts, and customer refunds',
+    cols: [
+      ['Date & Time', r => `<small class="muted">${esc(r.DateTime)}</small>`],
+      ['Staff', r => `<b>${esc(r.UserName)}</b> <small class="muted">(${esc(r.UserRole)})</small>`],
+      ['Action', r => `<span class="pill ${r.Severity === 'CRITICAL' ? 'no' : r.Severity === 'WARN' ? 'warn' : 'info'}">${esc(r.Action)}</span>`],
+      ['Target', r => `<b>${esc(r.Target)}</b>`],
+      ['Details', r => `<small>${esc(r.Details)}</small>`],
+      ['Approved By', r => esc(r.ApprovedBy)]
+    ]
   }
 };
 
