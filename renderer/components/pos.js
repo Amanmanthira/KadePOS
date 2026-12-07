@@ -238,7 +238,7 @@ function promptLooseItemQty(it, onConfirm, initialQty = 1) {
 /* ==========================================================================
    HOLD / PARK BILLS ENGINE
    ========================================================================== */
-function holdCurrentBill() {
+function holdCurrentBill(autoConfirmRef = null) {
   if (!cart || !cart.length) return toast(t('cartEmpty'), 1);
   const existing = getHeldBills();
   if (existing.length >= 30) return toast('Maximum 30 held bills reached. Please recall or clear some first.', 1);
@@ -250,27 +250,86 @@ function holdCurrentBill() {
 
   const now = new Date();
   const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const defaultRef = `Cart #${existing.length + 1} (${timeStr})`;
-  const ref = prompt('Enter a label/note for this parked bill (e.g. Customer Name, Table 4, Counter):', defaultRef);
-  if (ref === null) return;
+  const defaultRef = `Customer #${existing.length + 1} (${timeStr})`;
 
-  const heldRecord = {
-    id: 'HB-' + Date.now(),
-    ref: ref.trim() || defaultRef,
-    time: now.toISOString(),
-    cart: [...cart],
-    discount,
-    subtotal,
-    total,
-    totalQty,
-    customerId: $('#posCreditCustomer')?.value || null
+  const commitHold = (labelText) => {
+    const heldRecord = {
+      id: 'HB-' + Date.now(),
+      ref: (labelText || '').trim() || defaultRef,
+      time: now.toISOString(),
+      cart: [...cart],
+      discount,
+      subtotal,
+      total,
+      totalQty,
+      kotNote: $('#posKotNote')?.value?.trim() || '',
+      customerId: $('#posCreditCustomer')?.value || null
+    };
+    const latest = getHeldBills();
+    latest.unshift(heldRecord);
+    saveHeldBills(latest);
+    cart = [];
+    toast(`⏸️ Bill held: ${heldRecord.ref}`);
+    vPos();
   };
 
-  existing.unshift(heldRecord);
-  saveHeldBills(existing);
-  cart = [];
-  toast(`Bill parked successfully (${heldRecord.ref})`);
-  vPos();
+  if (autoConfirmRef !== null) {
+    commitHold(autoConfirmRef);
+    return;
+  }
+
+  const m = modal(`
+    <div class="modal-header">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:22px;">⏸️</span>
+        <div>
+          <h3 class="modal-title" style="margin:0;">Hold / Park Current Bill</h3>
+          <small class="muted">${cart.length} item(s) · Total ${fmt(total)} — Serve next customer &amp; resume later</small>
+        </div>
+      </div>
+      <button class="modal-close-x" data-x>✕</button>
+    </div>
+
+    <form id="holdBillForm" class="auth-form" style="gap:14px;">
+      <label class="field-wrap">
+        <span class="field-label">Customer / Reference Label</span>
+        <input id="holdRefInput" type="text" value="${esc(defaultRef)}" placeholder="e.g. Blue Shirt Guy, Table 4, Auntie" autofocus style="height:42px; font-size:14px; font-weight:700;">
+      </label>
+
+      <div>
+        <span class="muted small" style="display:block; margin-bottom:6px; font-weight:700;">Quick Touch Labels:</span>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-ghost btn-hold-tag" data-tag="Customer Fetching Item (${timeStr})">🛒 Fetching Item</button>
+          <button type="button" class="btn btn-sm btn-ghost btn-hold-tag" data-tag="Waiting Customer (${timeStr})">⏳ Waiting</button>
+          <button type="button" class="btn btn-sm btn-ghost btn-hold-tag" data-tag="Table 1">🍽️ Table 1</button>
+          <button type="button" class="btn btn-sm btn-ghost btn-hold-tag" data-tag="Table 2">🍽️ Table 2</button>
+          <button type="button" class="btn btn-sm btn-ghost btn-hold-tag" data-tag="Counter Hold (${timeStr})">🏪 Counter</button>
+        </div>
+      </div>
+
+      <div class="modal-actions" style="margin-top:6px;">
+        <button type="button" class="btn btn-ghost" data-x>${t('cancel')}</button>
+        <button type="submit" class="btn btn-primary" style="font-weight:800; padding:10px 20px;">⏸️ Hold Bill &amp; Start Next</button>
+      </div>
+    </form>
+  `);
+
+  m.querySelectorAll('[data-x]').forEach(el => el.onclick = m.close);
+  const refInp = m.querySelector('#holdRefInput');
+  setTimeout(() => { if (refInp) { refInp.focus(); refInp.select(); } }, 40);
+
+  m.querySelectorAll('.btn-hold-tag').forEach(btn => {
+    btn.onclick = () => {
+      refInp.value = btn.dataset.tag;
+    };
+  });
+
+  m.querySelector('#holdBillForm').onsubmit = e => {
+    e.preventDefault();
+    const label = refInp.value.trim();
+    m.close();
+    commitHold(label);
+  };
 }
 
 function showHeldBillsModal() {
@@ -280,8 +339,8 @@ function showHeldBillsModal() {
       <div style="display:flex; align-items:center; gap:8px;">
         <span style="font-size:22px;">📋</span>
         <div>
-          <h3 class="modal-title" style="margin:0;">Parked & Held Bills (${held.length})</h3>
-          <small class="muted">Recall parked carts or clear them</small>
+          <h3 class="modal-title" style="margin:0;">Parked &amp; Held Bills (${held.length})</h3>
+          <small class="muted">Resume a held bill to add more items or complete payment</small>
         </div>
       </div>
       <button class="modal-close-x" data-x>✕</button>
@@ -292,7 +351,7 @@ function showHeldBillsModal() {
         <div class="cart-empty-state" style="padding:40px 20px;">
           <svg viewBox="0 0 24 24" width="48" height="48" stroke="currentColor" fill="none"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
           <div style="font-weight:800; font-size:15px; margin-top:8px;">No Parked Bills</div>
-          <small class="muted">Click "Hold" in POS to park an active customer bill.</small>
+          <small class="muted">Tap "Hold" in POS to park an active customer bill.</small>
         </div>
       ` : `
         <div class="held-bills-grid">
@@ -320,7 +379,7 @@ function showHeldBillsModal() {
 
                 <div style="display:flex; gap:8px;">
                   <button type="button" class="btn btn-sm btn-danger" data-del-held="${b.id}" title="Discard parked bill">🗑️ Discard</button>
-                  <button type="button" class="btn btn-sm btn-primary" data-resume-held="${b.id}" style="font-weight:800;">▶️ Recall Bill</button>
+                  <button type="button" class="btn btn-sm btn-primary" data-resume-held="${b.id}" style="font-weight:800;">▶️ Resume Bill</button>
                 </div>
               </div>
             </div>
@@ -353,25 +412,48 @@ function showHeldBillsModal() {
   m.querySelectorAll('[data-resume-held]').forEach(btn => {
     btn.onclick = () => {
       const id = btn.dataset.resumeHeld;
-      const list = getHeldBills();
+      let list = getHeldBills();
       const target = list.find(h => h.id === id);
       if (!target) return;
 
+      // If current cart also has items, automatically park/hold the current cart so nothing is lost!
       if (cart.length > 0) {
-        if (!confirm('You have items in your current cart. Loading this parked bill will replace the active cart. Do you want to continue?')) {
-          return;
-        }
+        const curSub = Math.round(cart.reduce((s, l) => s + l.price * l.qty * (1 - (l.disc || 0) / 100), 0) * 100) / 100;
+        const curDisc = Math.max(0, parseFloat($('#posDiscount')?.value) || 0);
+        const curTot = Math.max(0, Math.round((curSub - curDisc) * 100) / 100);
+        const curQty = cart.reduce((s, l) => s + (+l.qty || 0), 0);
+        const now = new Date();
+        const tStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        list = list.filter(h => h.id !== id);
+        list.unshift({
+          id: 'HB-' + Date.now(),
+          ref: `Swapped Cart (${tStr})`,
+          time: now.toISOString(),
+          cart: [...cart],
+          discount: curDisc,
+          subtotal: curSub,
+          total: curTot,
+          totalQty: curQty,
+          kotNote: $('#posKotNote')?.value?.trim() || '',
+          customerId: $('#posCreditCustomer')?.value || null
+        });
+        toast(`Active cart auto-held as "Swapped Cart" & resumed "${target.ref}"`);
+      } else {
+        list = list.filter(h => h.id !== id);
+        toast(`▶️ Resumed "${target.ref}" — add items or complete payment`);
       }
 
       cart = [...target.cart];
-      saveHeldBills(list.filter(h => h.id !== id));
+      saveHeldBills(list);
       m.close();
-      toast(`Resumed bill "${target.ref}"`);
       vPos();
       setTimeout(() => {
         if ($('#posDiscount') && target.discount) {
           $('#posDiscount').value = target.discount;
           $('#posDiscount').dispatchEvent(new Event('input'));
+        }
+        if ($('#posKotNote') && target.kotNote) {
+          $('#posKotNote').value = target.kotNote;
         }
       }, 100);
     };
