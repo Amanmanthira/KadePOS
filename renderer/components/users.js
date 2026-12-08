@@ -111,6 +111,21 @@ function userEditModal(u = {}) {
         </label>
       </div>
 
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+        <label class="field-wrap">
+          <span class="field-label">Birthday <span class="muted small">(Optional)</span></span>
+          <input name="birthday" type="date" value="${esc(u.Birthday || '')}">
+        </label>
+        <label class="field-wrap">
+          <span class="field-label">Gender <span class="muted small">(For Birthday Greeting)</span></span>
+          <select name="gender">
+            <option value="" ${!u.Gender ? 'selected' : ''}>Auto / Prefer not to say</option>
+            <option value="Female" ${u.Gender === 'Female' ? 'selected' : ''}>Female (Birthday Girl)</option>
+            <option value="Male" ${u.Gender === 'Male' ? 'selected' : ''}>Male (Birthday Boy)</option>
+          </select>
+        </label>
+      </div>
+
       <label class="field-wrap">
         <span class="field-label">${t('password')} ${isEdit ? '<span class="muted small">(Leave blank to keep unchanged)</span>' : '* (min 6 characters)'}</span>
         <input name="password" type="password" minlength="${isEdit ? '0' : '6'}" ${isEdit ? '' : 'required'} placeholder="${isEdit ? 'Leave blank to keep current password' : 'Enter login password'}">
@@ -208,12 +223,16 @@ function userEditModal(u = {}) {
         role: fd.get('role'),
         active: fd.get('active') === 'Yes',
         password: pwd || undefined,
-        permissions: selectedPerms
+        permissions: selectedPerms,
+        birthday: fd.get('birthday') || null,
+        gender: fd.get('gender') || null
       });
       if (isEdit && me && me.id === u.Id) {
         me.fullName = fd.get('fullName');
         me.role = fd.get('role');
         me.permissions = selectedPerms;
+        me.birthday = fd.get('birthday') || null;
+        me.gender = fd.get('gender') || null;
         shell();
       }
       m.close();
@@ -352,7 +371,7 @@ async function vUsers() {
                     </div>
                     <div>
                       <div style="font-weight:800; color:var(--text-main); font-size:13.5px;">${esc(u.Username)}</div>
-                      <div class="muted small">${esc(u.FullName)}</div>
+                      <div class="muted small">${esc(u.FullName)}${u.Birthday ? ` · 🎂 ${esc(u.Birthday)}` : ''}</div>
                     </div>
                   </div>
                 </td>

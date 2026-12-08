@@ -1454,43 +1454,272 @@ async function vPos() {
   };
 
   const promptBatchPricePicker = (it, activeBatches, onPick) => {
+    const isLoose = Boolean(it.IsLoose || (it.Unit && ['kg', 'g', 'm', 'l', 'ml', 'meter', 'liter'].includes(it.Unit.toLowerCase())));
+    const unitLabel = esc(it.Unit || 'pcs');
+    let selectedIdx = 0;
+
+    const getBatchMaxAddable = (b) => {
+      if (!b) return 0;
+      const inCart = cart.find(c => c.id === it.Id && (c.batchId || null) === b.Id);
+      const already = inCart ? (+inCart.qty || 0) : 0;
+      return Math.max(0, Math.round(((+b.Qty || 0) - already) * 1000) / 1000);
+    };
+
     const m = modal(`
       <div class="modal-header">
         <div>
-          <h3 class="modal-title" style="margin:0;">🏷️ Select Stock Price Batch</h3>
-          <small class="muted">${esc(it.Name)} has multiple stock batches with different selling prices</small>
+          <h3 class="modal-title" style="margin:0;">📦 Select Stock Price Batch</h3>
+          <small class="muted">${esc(it.Name)} has ${activeBatches.length} active stock batches with different prices</small>
         </div>
         <button class="modal-close-x" data-x>✕</button>
       </div>
-      <div style="display:flex; flex-direction:column; gap:10px;">
-        ${activeBatches.map((b, idx) => `
-          <button type="button" class="btn btn-outline btn-pick-batch" data-bidx="${idx}" style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; text-align:left; border-radius:12px;">
-            <div>
-              <b style="font-size:14px; color:var(--text-main);">[${idx + 1}] Batch: ${esc(b.BatchNo || 'STANDARD')}</b>
-              <div class="muted small" style="margin-top:2px;">
-                Available: <b>${Number.isInteger(+b.Qty) ? b.Qty : (+b.Qty).toFixed(3)} ${esc(it.Unit || 'pcs')}</b>
-                ${b.ExpiryDate ? ` · Exp: ${esc(b.ExpiryDate)}` : ''}
+      <div id="batchPickerList" style="display:flex; flex-direction:column; gap:8px; max-height:280px; overflow-y:auto; padding-right:2px;">
+        ${activeBatches.map((b, idx) => {
+          const maxAdd = getBatchMaxAddable(b);
+          const inCart = Math.max(0, Math.round(((+b.Qty || 0) - maxAdd) * 1000) / 1000);
+          return `
+            <button type="button" class="btn btn-outline btn-pick-batch ${idx === 0 ? 'active' : ''}" data-bidx="${idx}" style="display:flex; justify-content:space-between; align-items:center; padding:11px 14px; text-align:left; border-radius:10px; ${idx === 0 ? 'border:2px solid var(--brand); background:var(--brand-light);' : ''} ${maxAdd <= 0 ? 'opacity:0.55;' : ''}">
+              <div style="display:flex; align-items:center; gap:11px;">
+                <span class="kbd-shortcut-pill" style="min-width:26px; height:26px; font-weight:800;">${idx + 1}</span>
+                <div>
+                  <b style="font-size:14px; color:var(--text-main);">${esc(b.BatchNo || 'Opening Stock')}</b>
+                  <div class="muted small" style="margin-top:2px;">
+                    ${b.Supplier ? `Supplier: ${esc(b.Supplier)} · ` : ''}${b.CostPrice != null ? `Cost: ${fmt(b.CostPrice)} · ` : ''}Available: <b>${Number.isInteger(+b.Qty) ? b.Qty : (+b.Qty).toFixed(3)} ${unitLabel}</b>${inCart > 0 ? ` · <span style="color:#d97706; font-weight:700;">In cart: ${inCart}</span>` : ''}${b.ExpiryDate ? ` · Exp: ${esc(b.ExpiryDate)}` : ''}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div style="text-align:right;">
-              <div style="font-size:17px; font-weight:900; color:var(--brand);">${fmt(b.SellingPrice)}</div>
-              <small class="muted">per ${esc(it.Unit || 'pcs')}</small>
-            </div>
-          </button>
-        `).join('')}
+              <div style="text-align:right; flex-shrink:0; margin-left:12px;">
+                <div style="font-size:17px; font-weight:900; color:var(--brand);">${fmt(b.SellingPrice)}</div>
+                <small class="muted batch-pick-hint">${maxAdd <= 0 ? 'Max reached in cart' : (idx === 0 ? 'Selected' : `Press ${idx + 1} or ↑↓`)}</small>
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- Quantity & Confirm Bar -->
+      <div style="margin-top:14px; padding:14px; border-radius:12px; background:var(--bg-input); border:1px solid var(--border-card); display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div>
+            <div style="font-size:12px; font-weight:800; color:var(--text-main);">Quantity to Add (${unitLabel})</div>
+            <div class="small muted" id="batchStockRemainInfo">Max addable: <b>0 ${unitLabel}</b></div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" id="batchQtyMinus" style="width:36px; height:36px; font-size:16px; padding:0;">−</button>
+            <input type="number" id="batchQtyInp" min="${isLoose ? '0.001' : '1'}" step="${isLoose ? '0.1' : '1'}" value="1" style="width:92px; text-align:center; font-size:16px; font-weight:800; padding:6px 8px;">
+            <button type="button" class="btn btn-outline btn-sm" id="batchQtyPlus" style="width:36px; height:36px; font-size:16px; padding:0;">+</button>
+          </div>
+        </div>
+
+        <div id="batchQtyWarn" class="small" style="display:none; color:#dc2626; font-weight:700;"></div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding-top:8px; border-top:1px solid var(--border-card);">
+          <div>
+            <span class="muted small">Line Total:</span>
+            <b id="batchLineTotalPreview" style="font-size:16px; color:var(--brand); margin-left:6px;">LKR 0.00</b>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-ghost btn-sm" data-x>Cancel (Esc)</button>
+            <button type="button" class="btn btn-primary" id="batchConfirmBtn">Add to Bill (Enter)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="muted small" style="margin-top:10px; text-align:center;">
+        Use <span class="kbd-shortcut-pill">↑</span> <span class="kbd-shortcut-pill">↓</span> Arrows to switch batch · Type Qty · Press <span class="kbd-shortcut-pill">Enter</span> to add
       </div>
     `);
-    m.querySelectorAll('[data-x]').forEach(el => el.onclick = m.close);
-    m.querySelectorAll('.btn-pick-batch').forEach(btn => {
+
+    const btns = [...m.querySelectorAll('.btn-pick-batch')];
+    const qtyInp = m.querySelector('#batchQtyInp');
+    const qtyMinus = m.querySelector('#batchQtyMinus');
+    const qtyPlus = m.querySelector('#batchQtyPlus');
+    const remainInfo = m.querySelector('#batchStockRemainInfo');
+    const warnEl = m.querySelector('#batchQtyWarn');
+    const totalPreview = m.querySelector('#batchLineTotalPreview');
+    const confirmBtn = m.querySelector('#batchConfirmBtn');
+
+    const updateQtySummary = (clampToMax = false) => {
+      const b = activeBatches[selectedIdx];
+      const maxAdd = getBatchMaxAddable(b);
+      let raw = parseFloat(qtyInp.value);
+      if (isNaN(raw)) raw = 0;
+
+      if (maxAdd <= 0) {
+        qtyInp.value = 0;
+        qtyInp.max = 0;
+        qtyInp.disabled = true;
+        qtyMinus.disabled = true;
+        qtyPlus.disabled = true;
+        confirmBtn.disabled = true;
+        remainInfo.innerHTML = `<span style="color:#dc2626; font-weight:700;">All available stock is already in the cart (0 ${unitLabel} left)</span>`;
+        warnEl.style.display = 'none';
+        totalPreview.textContent = fmt(0);
+        return;
+      }
+
+      qtyInp.disabled = false;
+      qtyMinus.disabled = false;
+      qtyPlus.disabled = false;
+      confirmBtn.disabled = false;
+      qtyInp.max = maxAdd;
+      remainInfo.innerHTML = `Max you can add: <b>${Number.isInteger(maxAdd) ? maxAdd : maxAdd.toFixed(3)} ${unitLabel}</b>`;
+
+      if (clampToMax && raw > maxAdd) {
+        raw = isLoose ? maxAdd : Math.floor(maxAdd);
+        qtyInp.value = raw;
+      }
+
+      if (raw > maxAdd) {
+        warnEl.textContent = `Cannot add more than available stock! Maximum addable for this batch is ${maxAdd} ${unitLabel}.`;
+        warnEl.style.display = 'block';
+      } else {
+        warnEl.style.display = 'none';
+      }
+
+      const effectiveQty = Math.max(0, Math.min(raw, maxAdd));
+      totalPreview.textContent = fmt(effectiveQty * (+b.SellingPrice || 0));
+    };
+
+    const highlightBatch = (nextIdx) => {
+      if (!btns.length) return;
+      selectedIdx = (nextIdx + btns.length) % btns.length;
+      btns.forEach((btn, i) => {
+        const isSel = i === selectedIdx;
+        const maxAdd = getBatchMaxAddable(activeBatches[i]);
+        btn.classList.toggle('active', isSel);
+        btn.style.border = isSel ? '2px solid var(--brand)' : '';
+        btn.style.background = isSel ? 'var(--brand-light)' : '';
+        const hintEl = btn.querySelector('.batch-pick-hint');
+        if (hintEl) {
+          hintEl.textContent = maxAdd <= 0
+            ? 'Max reached in cart'
+            : (isSel ? 'Selected' : `Press ${i + 1} or ↑↓`);
+        }
+      });
+      if (btns[selectedIdx]) {
+        btns[selectedIdx].scrollIntoView({ block: 'nearest' });
+      }
+      const maxAdd = getBatchMaxAddable(activeBatches[selectedIdx]);
+      if (maxAdd > 0 && (+qtyInp.value <= 0 || +qtyInp.value > maxAdd)) {
+        qtyInp.value = isLoose ? Math.min(1, maxAdd) : Math.min(1, Math.floor(maxAdd) || 1);
+      }
+      updateQtySummary(true);
+    };
+
+    const origClose = m.close;
+    const cleanupAndClose = () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      origClose();
+      const qEl = $('#q');
+      if (qEl) setTimeout(() => qEl.focus(), 10);
+    };
+    m.close = cleanupAndClose;
+
+    const confirmIdx = (idx) => {
+      const chosen = activeBatches[idx];
+      if (!chosen) return;
+      const maxAdd = getBatchMaxAddable(chosen);
+      if (maxAdd <= 0) {
+        toast(t('notEnough'), 1);
+        return;
+      }
+      let qVal = parseFloat(qtyInp.value) || 0;
+      qVal = isLoose ? Math.round(qVal * 1000) / 1000 : Math.round(qVal);
+      if (qVal <= 0) {
+        toast('Please enter a valid quantity', 1);
+        qtyInp.focus();
+        qtyInp.select();
+        return;
+      }
+      if (qVal > maxAdd) {
+        warnEl.textContent = `Cannot add ${qVal} ${unitLabel}. Only ${maxAdd} ${unitLabel} available in this batch!`;
+        warnEl.style.display = 'block';
+        qtyInp.value = isLoose ? maxAdd : Math.floor(maxAdd);
+        qtyInp.focus();
+        qtyInp.select();
+        toast(`${t('notEnough')} (Max: ${maxAdd})`, 1);
+        return;
+      }
+      cleanupAndClose();
+      if (onPick) onPick(chosen, qVal);
+    };
+
+    const stepQty = (delta) => {
+      const maxAdd = getBatchMaxAddable(activeBatches[selectedIdx]);
+      if (maxAdd <= 0) return;
+      const cur = parseFloat(qtyInp.value) || 0;
+      const next = Math.round((cur + delta) * 1000) / 1000;
+      const minVal = isLoose ? 0.001 : 1;
+      if (next > maxAdd) {
+        qtyInp.value = isLoose ? maxAdd : Math.floor(maxAdd);
+        toast(`${t('notEnough')} (Max: ${maxAdd})`, 1);
+      } else {
+        qtyInp.value = Math.max(minVal, next);
+      }
+      updateQtySummary(false);
+    };
+
+    qtyMinus.onclick = () => stepQty(isLoose ? -0.5 : -1);
+    qtyPlus.onclick = () => stepQty(isLoose ? 0.5 : 1);
+    qtyInp.oninput = () => updateQtySummary(false);
+    confirmBtn.onclick = () => confirmIdx(selectedIdx);
+
+    const onKeyDown = (e) => {
+      if (!document.body.contains(m)) {
+        document.removeEventListener('keydown', onKeyDown, true);
+        return;
+      }
+      const inQtyInput = document.activeElement === qtyInp;
+      if (e.key === 'ArrowDown' || (!inQtyInput && e.key === 'ArrowRight')) {
+        e.preventDefault();
+        e.stopPropagation();
+        highlightBatch(selectedIdx + 1);
+      } else if (e.key === 'ArrowUp' || (!inQtyInput && e.key === 'ArrowLeft')) {
+        e.preventDefault();
+        e.stopPropagation();
+        highlightBatch(selectedIdx - 1);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        confirmIdx(selectedIdx);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cleanupAndClose();
+      } else if (!inQtyInput && /^[1-9]$/.test(e.key)) {
+        const numIdx = parseInt(e.key, 10) - 1;
+        if (numIdx >= 0 && numIdx < activeBatches.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          highlightBatch(numIdx);
+          qtyInp.focus();
+          qtyInp.select();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown, true);
+    m.querySelectorAll('[data-x]').forEach(el => el.onclick = cleanupAndClose);
+    btns.forEach(btn => {
       btn.onclick = () => {
-        const chosen = activeBatches[+btn.dataset.bidx];
-        m.close();
-        if (chosen && onPick) onPick(chosen);
+        highlightBatch(+btn.dataset.bidx);
+        qtyInp.focus();
+        qtyInp.select();
       };
+      btn.ondblclick = () => confirmIdx(+btn.dataset.bidx);
     });
+
+    highlightBatch(0);
+    setTimeout(() => {
+      if (!qtyInp.disabled) {
+        qtyInp.focus();
+        qtyInp.select();
+      }
+    }, 30);
   };
 
-  const addWithBatch = (it, chosenBatch = null) => {
+  const addWithBatch = (it, chosenBatch = null, addQty = null) => {
     const id = it.Id;
     const isLoose = Boolean(it.IsLoose || (it.Unit && ['kg', 'g', 'm', 'l', 'ml', 'meter', 'liter'].includes(it.Unit.toLowerCase())));
     const isKot = Boolean(it.IsKOT);
@@ -1502,19 +1731,24 @@ async function vPos() {
     const autoDisc = promo ? promo.pct : 0;
     const promoName = promo ? promo.discount.Name : null;
 
-    if (isLoose) {
+    if (isLoose && addQty == null) {
       const existing = cart.find(c => c.id === id && (c.batchId || null) === batchId);
       promptLooseItemQty({ ...it, Price: unitPrice, Stock: availStock }, qty => {
         if (!(qty > 0)) return;
+        const cleanQty = Math.round(qty * 1000) / 1000;
+        if (!isKot && cleanQty > availStock) {
+          toast(`${t('notEnough')} (Max: ${availStock})`, 1);
+          return;
+        }
         if (existing) {
-          existing.qty = qty;
+          existing.qty = cleanQty;
         } else {
           cart.push({
             id,
             batchId,
             name: batchNo ? `${it.Name} (${batchNo})` : it.Name,
             price: unitPrice,
-            qty,
+            qty: cleanQty,
             disc: autoDisc,
             promoName,
             stock: availStock,
@@ -1524,27 +1758,31 @@ async function vPos() {
           });
         }
         drawCart(id);
-      }, existing ? existing.qty : 1.0);
+      }, existing ? existing.qty : Math.min(1.0, availStock || 1.0));
       return;
     }
 
+    const qtyToAdd = addQty != null ? addQty : 1;
     const l = cart.find(c => c.id === id && (c.batchId || null) === batchId);
-    if (!isKot && (l ? l.qty : 0) + 1 > availStock) return toast(t('notEnough'), 1);
+    const nextTotal = Math.round((((l ? l.qty : 0) + qtyToAdd)) * 1000) / 1000;
+    if (!isKot && nextTotal > availStock) {
+      return toast(`${t('notEnough')} (Max: ${availStock})`, 1);
+    }
 
     if (l) {
-      l.qty++;
+      l.qty = nextTotal;
     } else {
       cart.push({
         id,
         batchId,
         name: batchNo ? `${it.Name} (${batchNo})` : it.Name,
         price: unitPrice,
-        qty: 1,
+        qty: qtyToAdd,
         disc: autoDisc,
         promoName,
         stock: availStock,
-        unit: it.Unit || 'pcs',
-        isLoose: false,
+        unit: it.Unit || (isLoose ? 'kg' : 'pcs'),
+        isLoose,
         isKot
       });
     }
@@ -1558,7 +1796,7 @@ async function vPos() {
     const uniqPrices = [...new Set(activeBatches.map(b => +b.SellingPrice))];
 
     if (uniqPrices.length > 1) {
-      promptBatchPricePicker(it, activeBatches, chosen => addWithBatch(it, chosen));
+      promptBatchPricePicker(it, activeBatches, (chosen, chosenQty) => addWithBatch(it, chosen, chosenQty));
       return;
     }
     addWithBatch(it, activeBatches.length === 1 ? activeBatches[0] : null);
@@ -1890,9 +2128,15 @@ async function vPos() {
       const l = cart[idx];
       const it = items.find(item => item.Id === l.id);
       if (it && (l.isLoose || it.IsLoose)) {
-        promptLooseItemQty(it, newQty => {
+        promptLooseItemQty({ ...it, Price: l.price, Stock: l.stock }, newQty => {
           if (newQty > 0) {
-            l.qty = newQty;
+            const cleanQty = Math.round(newQty * 1000) / 1000;
+            if (!l.isKot && cleanQty > l.stock) {
+              l.qty = l.stock;
+              toast(`${t('notEnough')} (Max: ${l.stock})`, 1);
+            } else {
+              l.qty = cleanQty;
+            }
             drawCart();
           }
         }, l.qty);
@@ -1937,7 +2181,12 @@ async function vPos() {
         cart.splice(i, 1);
       } else {
         const val = l.isLoose ? (Math.round(v * 1000) / 1000) : Math.max(1, Math.round(v));
-        l.qty = l.isKot ? val : Math.min(val, l.stock);
+        if (!l.isKot && val > l.stock) {
+          l.qty = l.stock;
+          toast(`${t('notEnough')} (Max: ${l.stock})`, 1);
+        } else {
+          l.qty = val;
+        }
       }
     } else {
       const v = Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));

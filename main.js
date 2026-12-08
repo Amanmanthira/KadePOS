@@ -67,6 +67,8 @@ async function initDb() {
     `IF COL_LENGTH('GRNItems', 'SellingPrice') IS NULL ALTER TABLE GRNItems ADD SellingPrice DECIMAL(12,2) NULL`,
     `IF OBJECT_ID('ItemBatches','U') IS NULL CREATE TABLE ItemBatches(Id INT IDENTITY PRIMARY KEY, ItemId INT NOT NULL REFERENCES Items(Id) ON DELETE CASCADE, BatchNo NVARCHAR(50) NULL, CostPrice DECIMAL(12,2) NOT NULL DEFAULT 0, SellingPrice DECIMAL(12,2) NOT NULL, Qty DECIMAL(12,3) NOT NULL DEFAULT 0, ExpiryDate NVARCHAR(20) NULL, GrnId INT NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
     `IF COL_LENGTH('Users', 'Permissions') IS NULL ALTER TABLE Users ADD Permissions NVARCHAR(500) NULL`,
+    `IF COL_LENGTH('Users', 'Birthday') IS NULL ALTER TABLE Users ADD Birthday NVARCHAR(20) NULL`,
+    `IF COL_LENGTH('Users', 'Gender') IS NULL ALTER TABLE Users ADD Gender NVARCHAR(15) NULL`,
     `IF OBJECT_ID('SubscriptionCodes','U') IS NULL CREATE TABLE SubscriptionCodes(Code NVARCHAR(50) PRIMARY KEY, Months INT NOT NULL DEFAULT 1, UsedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME(), Period NVARCHAR(10) NOT NULL, UsedBy NVARCHAR(100) NOT NULL, Note NVARCHAR(200) NULL)`,
     `IF OBJECT_ID('SupplierReturns','U') IS NULL CREATE TABLE SupplierReturns(Id INT IDENTITY PRIMARY KEY, ReturnNo NVARCHAR(50) NOT NULL UNIQUE, Supplier NVARCHAR(100) NOT NULL, GrnRef NVARCHAR(50) NULL, TotalAmount DECIMAL(12,2) NOT NULL DEFAULT 0, Reason NVARCHAR(250) NULL, ReturnedBy NVARCHAR(100) NOT NULL, CreatedAt DATETIME2 NOT NULL DEFAULT SYSDATETIME())`,
     `IF OBJECT_ID('SupplierReturnItems','U') IS NULL CREATE TABLE SupplierReturnItems(Id INT IDENTITY PRIMARY KEY, ReturnId INT NOT NULL REFERENCES SupplierReturns(Id) ON DELETE CASCADE, ItemId INT NOT NULL REFERENCES Items(Id), ItemName NVARCHAR(100) NOT NULL, Qty DECIMAL(12,3) NOT NULL, UnitCost DECIMAL(12,2) NOT NULL DEFAULT 0, LineTotal DECIMAL(12,2) NOT NULL DEFAULT 0, BatchNo NVARCHAR(50) NULL, Reason NVARCHAR(200) NULL, Unit NVARCHAR(20) NULL DEFAULT 'pcs')`,
@@ -355,7 +357,15 @@ handle('auth:login', null, async ({ username, password }) => {
   const u = (await pool.request().input('u', sql.NVarChar, username || '')
     .query('SELECT * FROM Users WHERE Username=@u AND Active=1')).recordset[0];
   if (!u || !bcrypt.compareSync(password || '', u.PasswordHash)) throw new Error('Invalid username or password');
-  session = { id: u.Id, username: u.Username, fullName: u.FullName, role: u.Role, permissions: u.Permissions || null };
+  session = {
+    id: u.Id,
+    username: u.Username,
+    fullName: u.FullName,
+    role: u.Role,
+    permissions: u.Permissions || null,
+    birthday: u.Birthday || null,
+    gender: u.Gender || null
+  };
   return session;
 });
 handle('auth:changePassword', null, async ({ currentPassword, newPassword }) => {
@@ -766,27 +776,31 @@ handle('settings:loadTemplateItems', ADMIN, async ({ shopType, mode = 'append' }
   }
 });
 
-handle('users:list', ADMIN, async () => (await pool.request().query('SELECT Id,Username,FullName,Role,Active,Permissions FROM Users ORDER BY Id')).recordset);
-handle('users:save', ADMIN, async ({ id, username, fullName, password, role, active, permissions }) => {
+handle('users:list', ADMIN, async () => (await pool.request().query('SELECT Id,Username,FullName,Role,Active,Permissions,Birthday,Gender FROM Users ORDER BY Id')).recordset);
+handle('users:save', ADMIN, async ({ id, username, fullName, password, role, active, permissions, birthday, gender }) => {
   if (![C, M, A].includes(role)) throw new Error('Invalid role');
   if (!username?.trim() || !fullName?.trim()) throw new Error('Username and name are required');
   if (id === session.id && (role !== A || !active)) throw new Error('You cannot demote or disable yourself');
+  const cleanBday = birthday && String(birthday).trim() ? String(birthday).trim() : null;
+  const cleanGender = gender && ['Male', 'Female'].includes(String(gender).trim()) ? String(gender).trim() : null;
   const rq = pool.request().input('u', sql.NVarChar, username.trim()).input('n', sql.NVarChar, fullName.trim())
     .input('r', sql.NVarChar, role).input('a', sql.Bit, active ? 1 : 0)
-    .input('perm', sql.NVarChar, permissions !== undefined ? permissions : null);
+    .input('perm', sql.NVarChar, permissions !== undefined ? permissions : null)
+    .input('bday', sql.NVarChar, cleanBday)
+    .input('gen', sql.NVarChar, cleanGender);
   if (id) {
     rq.input('id', sql.Int, id);
     if (password && password.trim()) {
       if (password.trim().length < 6) throw new Error('Password must be at least 6 characters');
       rq.input('h', sql.NVarChar, bcrypt.hashSync(password.trim(), 10));
-      await rq.query('UPDATE Users SET Username=@u,FullName=@n,Role=@r,Active=@a,PasswordHash=@h,Permissions=@perm WHERE Id=@id');
+      await rq.query('UPDATE Users SET Username=@u,FullName=@n,Role=@r,Active=@a,PasswordHash=@h,Permissions=@perm,Birthday=@bday,Gender=@gen WHERE Id=@id');
     } else {
-      await rq.query('UPDATE Users SET Username=@u,FullName=@n,Role=@r,Active=@a,Permissions=@perm WHERE Id=@id');
+      await rq.query('UPDATE Users SET Username=@u,FullName=@n,Role=@r,Active=@a,Permissions=@perm,Birthday=@bday,Gender=@gen WHERE Id=@id');
     }
   } else {
     if (!password || password.trim().length < 6) throw new Error('Password must be at least 6 characters');
     rq.input('h', sql.NVarChar, bcrypt.hashSync(password.trim(), 10));
-    await rq.query('INSERT INTO Users(Username,FullName,PasswordHash,Role,Active,Permissions) VALUES(@u,@n,@h,@r,@a,@perm)');
+    await rq.query('INSERT INTO Users(Username,FullName,PasswordHash,Role,Active,Permissions,Birthday,Gender) VALUES(@u,@n,@h,@r,@a,@perm,@bday,@gen)');
   }
   return true;
 });

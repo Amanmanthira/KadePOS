@@ -771,15 +771,15 @@ async function vShifts() {
         </div>
 
         <!-- Card 4: Expected Cash in Drawer -->
-        <div class="shift-stat-box" style="border-left:5px solid #8b5cf6; background:rgba(139,92,246,0.06); padding:18px;">
+        <div class="shift-stat-box" style="border-left:4px solid #1d4ed8; background:rgba(29,78,216,0.05); padding:18px;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-            <span class="shift-stat-label" style="color:#7c3aed; font-weight:900;">EXPECTED IN DRAWER</span>
-            <span class="pill ok" style="background:#8b5cf6; color:#fff;">Live Balance</span>
+            <span class="shift-stat-label" style="color:#1e40af; font-weight:800;">EXPECTED IN DRAWER</span>
+            <span class="pill ok" style="background:#1d4ed8; color:#fff;">Live Balance</span>
           </div>
-          <div class="shift-stat-val" style="font-size:24px; color:#7c3aed; margin-top:6px;">
+          <div class="shift-stat-val" style="font-size:24px; color:#1e40af; margin-top:6px;">
             ${fmt(expectedCash)}
           </div>
-          <div class="muted small" style="font-size:11px; color:#6d28d9; font-weight:700;">
+          <div class="muted small" style="font-size:11px; color:#1d4ed8; font-weight:600;">
             Must match physical cash at closing
           </div>
         </div>

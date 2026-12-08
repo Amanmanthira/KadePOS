@@ -294,6 +294,7 @@ $('#logout').onclick = async () => {
   me = null;
   cart = [];
   clearInterval(poll);
+  if (typeof clearBirthdayExperience === 'function') clearBirthdayExperience();
   screen('login');
 };
 

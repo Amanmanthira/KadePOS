@@ -226,7 +226,7 @@ async function vDashboard() {
   const isSubActive = sub?.subEnabled !== false;
 
   const totalCatRevenue = data.categorySales?.reduce((s, c) => s + (+c.Total || 0), 0) || 1;
-  const catColors = ['#5b52f9', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
+  const catColors = ['#1d4ed8', '#059669', '#d97706', '#0284c7', '#475467', '#dc2626'];
 
   const cashMethod = data.paymentMethods?.find(m => m.Method === 'Cash') || { Bills: 0, Total: 0 };
   const cardMethod = data.paymentMethods?.find(m => m.Method === 'Card') || { Bills: 0, Total: 0 };
@@ -370,10 +370,10 @@ async function vDashboard() {
               <span class="stat-trend-sub">Cash drawer payouts this month</span>
             </div>
           </div>
-          <div class="fin-stat-card" style="border-left:4px solid #8b5cf6; padding:14px 18px;">
+          <div class="fin-stat-card" style="border-left:4px solid #1d4ed8; padding:14px 18px;">
             <div class="stat-text-col">
               <span class="stat-label-title">Monthly Net Profit</span>
-              <div class="stat-main-number purple" style="font-size:20px;">${fmt(data.profitStats.monthNetProfit)}</div>
+              <div class="stat-main-number" style="font-size:20px; color:var(--brand);">${fmt(data.profitStats.monthNetProfit)}</div>
               <span class="stat-trend-sub">Net Margin: <b>${data.profitStats.monthMarginPct}%</b></span>
             </div>
           </div>
@@ -416,7 +416,7 @@ async function vDashboard() {
             <button class="btn btn-sm btn-ghost" id="dashViewBankBtn">Details</button>
           </div>
 
-          <!-- Purple Credit Card Element -->
+          <!-- Bank Card -->
           <div class="superadmin-credit-card">
             <div class="card-hologram-shine"></div>
             <div class="card-top-row">
@@ -430,31 +430,15 @@ async function vDashboard() {
                 <span>${t('copy')}</span>
               </button>
             </div>
-            <div class="card-bottom-row">
-              <div>
-                <div style="font-size:9.5px; opacity:0.8;">CARD HOLDER</div>
-                <div class="card-holder-name">${esc(b.accName || 'H.A AMAN MANTHIRA HAPUARACHCHI')}</div>
+            <div class="card-bottom-row" style="align-items:flex-end; gap:12px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.12);">
+              <div style="min-width:0;">
+                <div style="font-size:9.5px; opacity:0.7; letter-spacing:0.5px; text-transform:uppercase;">Account Name</div>
+                <div class="card-holder-name" style="font-size:12.5px; font-weight:700;">${esc(b.accName || 'H.A Aman Manthira Hapuarachchi')}</div>
               </div>
-              <div style="text-align:right;">
-                <div style="font-size:9.5px; opacity:0.8;">BANK & BRANCH</div>
-                <b>${esc(b.bankName || 'Commercial Bank')}</b> · <span>${esc(b.bankBranch || 'Gampaha')}</span>
+              <div style="text-align:right; flex-shrink:0;">
+                <div style="font-size:9.5px; opacity:0.7; letter-spacing:0.5px; text-transform:uppercase;">Bank &amp; Branch</div>
+                <div style="font-size:12px;"><b>${esc(b.bankName || 'Commercial Bank')}</b> · <span>${esc(b.bankBranch || 'Gampaha')}</span></div>
               </div>
-            </div>
-          </div>
-
-          <!-- Meta rows below credit card -->
-          <div class="bank-info-meta-list">
-            <div class="bank-meta-item">
-              <span class="bank-meta-label">Bank:</span>
-              <span class="bank-meta-val">${esc(b.bankName || 'Commercial Bank')}</span>
-            </div>
-            <div class="bank-meta-item">
-              <span class="bank-meta-label">Account Name:</span>
-              <span class="bank-meta-val">${esc(b.accName || 'H.A Aman Manthira Hapuarachchi')}</span>
-            </div>
-            <div class="bank-meta-item">
-              <span class="bank-meta-label">Branch:</span>
-              <span class="bank-meta-val">${esc(b.bankBranch || 'Gampaha')}</span>
             </div>
           </div>
 
@@ -610,10 +594,62 @@ async function vDashboard() {
           </div>
         </div>
       </div>
+
+      ${me && me.role === A ? `
+      <!-- Super Admin Birthday Surprise & 3 PM Banner Preview -->
+      <div class="panel-card" style="display:flex; flex-direction:column; gap:14px; border-left:4px solid #f43f5e;">
+        <div class="panel-header-row" style="flex-wrap:wrap; gap:10px;">
+          <div>
+            <h3 class="panel-heading" style="display:flex; align-items:center; gap:8px;">
+              <span>🎂 Staff Birthday Experience Preview</span>
+              <span class="pill info" style="font-size:10px;">Super Admin</span>
+            </h3>
+            <p class="small muted" style="margin:2px 0 0;">Preview the animated login birthday surprise and the 3:00 PM afternoon cake message shown over all tabs.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="dashBdayNameInp" value="${esc(me.fullName || 'Dilini')}" placeholder="Test staff name..." style="width:160px; padding:7px 10px; font-size:12.5px;">
+            <select id="dashBdayGenderSel" style="width:155px; padding:7px 10px; font-size:12.5px;">
+              <option value="Female">Birthday Girl</option>
+              <option value="Male">Birthday Boy</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-primary" id="dashBdayPreviewModalBtn">🎉 Preview Login Wish</button>
+            <button type="button" class="btn btn-sm btn-outline" id="dashBdayPreviewBannerBtn">🍰 Show 3 PM Banner</button>
+          </div>
+        </div>
+
+        <div id="dashBdayInlinePreview" style="display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:10px; background:linear-gradient(135deg, rgba(244,63,94,0.08) 0%, rgba(245,158,11,0.08) 100%); border:1px dashed rgba(244,63,94,0.35); font-size:13px; color:var(--text-main);">
+          <span style="font-size:18px;">🎂</span>
+          <span id="dashBdayInlineText">Hi <b>Birthday Girl ${esc((me.fullName || 'Dilini').split(/\s+/)[0])}</b>! Did you cut the cake yet? 🍰 Hope your afternoon is super sweet!</span>
+        </div>
+      </div>
+      ` : ''}
     </div>
   `;
 
   // Attach Dashboard events (guarded when subscription is off)
+  const bdayNameInp = $('#dashBdayNameInp');
+  const bdayGenSel = $('#dashBdayGenderSel');
+  const bdayInlineTxt = $('#dashBdayInlineText');
+  const getPreviewUser = () => ({
+    id: me?.id || 0,
+    fullName: (bdayNameInp?.value || me?.fullName || 'Friend').trim(),
+    username: me?.username || 'staff',
+    gender: bdayGenSel?.value || 'Female'
+  });
+  const syncInlineBdayPreview = () => {
+    if (!bdayInlineTxt) return;
+    const pu = getPreviewUser();
+    const fn = esc(pu.fullName.split(/\s+/)[0] || 'Friend');
+    const title = pu.gender === 'Male' ? 'Birthday Boy' : 'Birthday Girl';
+    bdayInlineTxt.innerHTML = `Hi <b>${title} ${fn}</b>! Did you cut the cake yet? 🍰 Hope your afternoon is super sweet!`;
+  };
+  if (bdayNameInp) bdayNameInp.oninput = syncInlineBdayPreview;
+  if (bdayGenSel) bdayGenSel.onchange = syncInlineBdayPreview;
+  const bdayModalBtn = $('#dashBdayPreviewModalBtn');
+  if (bdayModalBtn) bdayModalBtn.onclick = () => showBirthdaySurpriseModal(getPreviewUser());
+  const bdayBannerBtn = $('#dashBdayPreviewBannerBtn');
+  if (bdayBannerBtn) bdayBannerBtn.onclick = () => renderAfternoonBirthdayBanner(getPreviewUser(), true);
+
   const dashBankBtn = $('#dashViewBankBtn');
   if (dashBankBtn) dashBankBtn.onclick = showBankModal;
   const dashCopyBtn = $('#dashCardCopyBtn');
